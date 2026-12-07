@@ -1,5 +1,5 @@
 name: "Airtable Inventory to SDC4"
-description: "Introspect an Airtable base table, discover matching catalog components, validate and distribute artifacts. Requires: pip install sdc-agents-smb[airtable]"
+description: "Introspect an Airtable base table, discover matching catalog components, and validate sample records. Requires: pip install sdc-agents-smb[airtable]"
 parameters:
   - name: datasource
     description: "Name of a configured Airtable datasource"
@@ -15,8 +15,3 @@ steps:
       datasource_name: "{{ datasource }}"
   - agent: validation
     tool: validate_batch
-    args:
-      sign: true
-      package: true
-  - agent: distribution
-    tool: distribute_batch

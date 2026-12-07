@@ -48,21 +48,21 @@
     },
     {
       "name": "sdc_validate_batch",
-      "description": "Validate all XML instances in the output directory against their SDC4 schemas via the VaaS API. Optionally sign and package.",
+      "description": "Validate all sample XML records in the output directory locally against their published SDC4 schemas (sdcvalidator). Each record's dm-<ct_id> names its schema, fetched once from the public catalog.",
       "parameters": {
-        "sign": {
-          "type": "boolean",
-          "description": "Sign valid instances (default: false)"
+        "mode": {
+          "type": "string",
+          "description": "'strict' (default) reports errors; 'recover' also writes <name>.recovered.xml with invalid values flagged as ExceptionalValues"
         },
-        "package": {
-          "type": "boolean",
-          "description": "Generate artifact packages (default: true)"
+        "schema_path": {
+          "type": "string",
+          "description": "Optional XSD to use for every record instead of the one each record names"
         }
       }
     },
     {
       "name": "sdc_distribute_batch",
-      "description": "Distribute all validated artifact packages to configured destinations (Fuseki, Neo4j, REST APIs, filesystem).",
+      "description": "Deprecated: distribute .pkg.zip artifact packages to configured destinations. Nothing produces these packages since the validation service was retired; to be removed in a later release.",
       "parameters": {}
     },
     {

@@ -1,5 +1,5 @@
 name: "Healthcare CSV to SDC4"
-description: "Introspect a healthcare CSV with sidecar metadata, discover matching catalog components, validate and distribute artifacts."
+description: "Introspect a healthcare CSV with sidecar metadata, discover matching catalog components, and validate sample records."
 parameters:
   - name: datasource
     description: "Name of a configured CSV datasource"
@@ -15,8 +15,3 @@ steps:
       datasource_name: "{{ datasource }}"
   - agent: validation
     tool: validate_batch
-    args:
-      sign: true
-      package: true
-  - agent: distribution
-    tool: distribute_batch

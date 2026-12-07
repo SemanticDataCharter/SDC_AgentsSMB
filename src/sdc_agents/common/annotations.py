@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
+from sdc_agents.common.cache import check_inside, check_name
+
 ANNOTATION_CATEGORIES = (
     "null_violation",
     "type_mismatch",
@@ -40,7 +42,8 @@ class AnnotationStore:
         self._root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, datasource_name: str) -> Path:
-        return self._root / f"{datasource_name}.jsonl"
+        check_name(datasource_name, "datasource name")
+        return check_inside(self._root / f"{datasource_name}.jsonl", self._root, "datasource name")
 
     def add(
         self,
