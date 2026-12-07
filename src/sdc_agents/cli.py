@@ -127,7 +127,8 @@ async def _run_mcp_server(agent_name: str, config) -> None:
         text = json.dumps(result, default=str) if not isinstance(result, str) else result
         return [TextContent(type="text", text=text)]
 
-    click.echo(f"Serving {agent_name} agent via MCP stdio ({len(adk_tools)} tools)...")
+    # stdout carries the JSON-RPC stream: the banner goes to stderr.
+    click.echo(f"Serving {agent_name} agent via MCP stdio ({len(adk_tools)} tools)...", err=True)
     async with stdio_server() as (read_stream, write_stream):
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
@@ -306,7 +307,7 @@ def info(ctx: click.Context) -> None:
 
     tool_counts = {
         "assembly": 7,
-        "catalog": 7,
+        "catalog": 8,
         "distribution": 5,
         "generator": 3,
         "introspect": introspect_tools,

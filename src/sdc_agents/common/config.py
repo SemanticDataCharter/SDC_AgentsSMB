@@ -45,7 +45,7 @@ class SDCStudioConfig(BaseModel):
     """SDCStudio API connection settings."""
 
     base_url: str = "https://sdcstudio.axius-sdc.com"
-    api_key: Optional[str] = None  # VaaS token (Validation Agent only)
+    api_key: Optional[str] = None  # SDCStudio API key (settlement, assembly, wallet)
     toolbox_url: Optional[str] = None  # MCP Toolbox server URL (optional)
     default_library_project: Optional[str] = None  # Default project for contextual components
 
@@ -81,6 +81,11 @@ class DatasourceConfig(BaseModel):
     database: Optional[str] = None  # MongoDB database name
     collection: Optional[str] = None  # MongoDB collection name
     metadata_path: Optional[str] = None  # Path to sidecar metadata JSON
+    query_timeout_seconds: int = Field(default=30, gt=0)  # SQL statement timeout
+    # SQL only. Set true to state that the connection's database role can only
+    # read. Needed for dialects with no session read-only setting (SQL Server,
+    # Snowflake, Databricks, ...), which are otherwise refused.
+    read_only_role: bool = False
     # Notion (pip install sdc-agents-smb[notion])
     notion_token: Optional[str] = None
     notion_database_id: Optional[str] = None

@@ -2,7 +2,11 @@
 
 Purpose-scoped ADK agents for SDC4 data operations — **SMB Edition**.
 
-Designed for personal and small/medium business usage. Uses a local LLM via [Ollama](https://ollama.com) instead of a Google API key, while connecting to the commercial [SDCStudio](https://sdcstudio.axius-sdc.com) SaaS backend for catalog, validation, and assembly APIs.
+Designed for personal and small/medium business usage. Uses a local LLM via [Ollama](https://ollama.com) instead of a Google API key, while connecting to the commercial [SDCStudio](https://sdcstudio.axius-sdc.com) SaaS backend for catalog and assembly APIs.
+
+These are **design-time** tools: they read the data sources you already have, read-only, and help you build SDC4 data models in SDCStudio (introspection, component discovery, mapping suggestions, and assembly with a review gate). The Generator and Validation agents produce sample records for testing a model.
+
+> **Not for operational ingest.** SDC Agents SMB are not the path for live data. Records are created by the application SDCStudio generates from a published model (a Django app stack, or a Supabase kit for your own TypeScript app), which checks each record against the model as it is stored. See SDCStudio's [App Generation guide](https://axius-sdc.com/docs/user-guides/app-generation.html).
 
 ## Positioning
 
@@ -18,16 +22,16 @@ Designed for personal and small/medium business usage. Uses a local LLM via [Oll
 
 ## Agents
 
-8 purpose-scoped agents with 39+ tools (core + ToolsetHub plugins):
+8 purpose-scoped agents with 38 core tools, plus the ToolsetHub plugins:
 
 | Agent | Tools | Network | Datasource | Purpose |
 |---|---|---|---|---|
-| Catalog | 7 | HTTPS | None | Discover schemas, download artifacts and packages |
+| Catalog | 8 | HTTPS | None | Discover schemas, download schemas, artifacts and packages |
 | Introspect | 6+ | None | Read-only | Extract datasource structure (SQL, CSV, JSON, MongoDB + ToolsetHub) |
 | Mapping | 3 | None | None | Map columns to semantic components |
-| Generator | 3 | None | Read-only | Produce XML instances from mapped data |
-| Validation | 3 | HTTPS | None | Validate and sign XML via VaaS API |
-| Distribution | 5 | Local | None | Route artifacts to Fuseki, Neo4j, REST, filesystem |
+| Generator | 3 | None | Read-only | Produce sample XML records to test a model |
+| Validation | 3 | HTTPS | None | Validate sample records locally; settle an exchange on the Verifiable Settlement Layer |
+| Distribution | 5 | Local | None | Load SDC4 ontologies and schema RDF into a development triplestore; package routing deprecated |
 | Knowledge | 3 | None | Read-only | Ingest context into ChromaDB vector store |
 | Assembly | 7 | HTTPS | None | Discover components, HITL review, assemble data models |
 
@@ -35,15 +39,16 @@ Introspect dynamically loads ToolsetHub plugins — install `[notion]`, `[sheets
 
 ## Features
 
-### Core Pipeline
+### Design-time workflow
 - **Introspect** datasources with 13-field standardized column analysis and 10 type inference patterns
 - **Discover** matching catalog components with type compatibility scoring
 - **HITL review gate** for billable minting operations — see costs before committing
 - **Assemble** data models via the SDCStudio Assembly API (sync + async with hybrid polling)
 - **Download** published data model packages (.zip with XSD, XML, JSON, JSON-LD, HTML, SHA1)
-- **Generate** XML instances from mapped datasource records
-- **Validate** instances against XSD 1.1 schemas via VaaS API (deterministic, not probabilistic)
-- **Distribute** artifact packages to Fuseki, Neo4j, REST APIs, or filesystem
+- **Generate** sample XML records from mapped datasource rows, to test a model
+- **Validate** sample records locally with [`sdcvalidator`](https://pypi.org/project/sdcvalidator/) against the model's published XSD 1.1 schema (deterministic, not probabilistic; free, and offline once the schema is cached). Each record's own `dm-<ct_id>` names its schema, fetched once from the public catalog into `.sdc-cache/schemas/`. Errors come in SDC4's two tiers, structural and semantic; `mode='recover'` writes a `<name>.recovered.xml` with invalid values flagged as ExceptionalValues
+- **Settle** one exchange on the Verifiable Settlement Layer (`settle_instance`, 1,000 credits) for a signed Settlement Receipt, written beside the record as `<name>.receipt.json`. Each call sends an Idempotency-Key, so a retry returns the first response instead of settling twice
+- **Bootstrap** a development triplestore with the SDC4 ontologies and a model's schema RDF
 
 ### SMB-Native Datasources (ToolsetHub)
 - **Notion** — database properties, relations, rollups, select options (`pip install sdc-agents-smb[notion]`)
@@ -59,7 +64,7 @@ Introspect dynamically loads ToolsetHub plugins — install `[notion]`, `[sheets
 ### Data Governance
 - **Schema drift detection** — compare current structure against cached previous introspection, alerts on changes
 - **Data annotations** — agents auto-detect anomalies (null violations, mixed date formats, sentinel values); users add manual notes; annotations persist across sessions and auto-merge into future introspections
-- **Cross-datasource lineage** — track data flow from source through mapping, generation, validation, to distribution
+- **Cross-datasource lineage** — track data flow from source through mapping, generation and validation
 - **Compliance reports** — generate JSON/Markdown/HTML evidence from audit + lineage logs (`sdc-agents compliance report`)
 - **Append-only audit** — every tool call logged with credential redaction to `.sdc-cache/audit.jsonl`
 
@@ -168,7 +173,8 @@ Any Ollama model with tool-calling support should work. Use the `ollama_chat/` p
 - **Purpose scoping** — each agent has a narrow tool set, no mega-agent
 - **Security isolation** — no agent has both datasource access AND network access
 - **Private project enforcement** — created components go to non-public SDCStudio projects only
-- **Read-only datasources** — SQL write operations rejected; all introspection is read-only
+- **Read-only datasources** — a SQL query must parse as a single `SELECT` (or `WITH ... SELECT`); it runs on a read-only connection with a statement timeout and is always rolled back. Dialects with no session read-only setting (SQL Server, Snowflake, Databricks) need `read_only_role: true`
+- **Structure-only cache** — the shared `.sdc-cache` and the audit log hold column names, types, counts and constraints, never source values
 - **Credential redaction** — audit logger redacts `connection`, `token`, `key`, `password`, `secret`
 - **Path confinement** — validation/distribution restricted to configured output directory
 - **Append-only audit** — every tool call logged to `.sdc-cache/audit.jsonl`
@@ -204,8 +210,8 @@ nothing else, which looks like a finished release.
 ```bash
 # after the PR is merged and main carries the new version
 git checkout main && git pull
-git tag -a v4.0.1 -m "4.0.1"   # must match `version` in pyproject.toml
-git push origin v4.0.1
+git tag -s v4.1.0 -m "4.1.0"   # signed; must match `version` in pyproject.toml
+git push origin v4.1.0
 ```
 
 The tag builds and publishes to PyPI. `__version__` derives from the installed

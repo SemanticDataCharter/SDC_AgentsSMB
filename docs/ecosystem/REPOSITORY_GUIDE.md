@@ -46,7 +46,7 @@ Python package for validating SDC4 XML instances against their schemas.
 | **CLI Tools** | `sdcvalidate`, `xml2json`, `json2xml` |
 | **Features** | Strict/lax/skip validation modes, two-tier error classification |
 
-Used by SDC Agents (Validation Agent wraps VaaS API which uses sdcvalidator internally) and by generated AppGen applications for bulk XML import validation.
+Used by SDC Agents (the Validation Agent validates locally with sdcvalidator) and by generated AppGen applications for bulk XML import validation.
 
 ### Form2SDCTemplate — Form-to-Template Converter
 Convert PDF, DOCX, and image forms into SDC4-compliant templates using Gemini AI.

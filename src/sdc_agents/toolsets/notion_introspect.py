@@ -19,6 +19,7 @@ from google.adk.tools.base_toolset import BaseToolset
 from sdc_agents.common.audit import AuditLogger
 from sdc_agents.common.cache import CacheManager
 from sdc_agents.common.config import SDCAgentsConfig
+from sdc_agents.common.structure import structure_only
 
 try:
     from notion_client import Client as NotionClient
@@ -216,13 +217,13 @@ class NotionIntrospectToolset(BaseToolset):
 
         # Write to cache
         cache_path = self._cache.introspection_path(datasource_name)
-        cache_path.write_text(json.dumps(result, indent=2, default=str))
+        cache_path.write_text(json.dumps(structure_only(result), indent=2, default=str))
 
         self._audit.log(
             agent="introspect",
             tool="introspect_notion",
             inputs={"datasource_name": datasource_name, "max_rows": max_rows},
-            outputs=result,
+            outputs=structure_only(result),
             start_time=start,
         )
         return result

@@ -1,5 +1,5 @@
 name: "Google Sheets Financial Data to SDC4"
-description: "Introspect a Google Sheets spreadsheet, discover matching catalog components, validate and distribute artifacts. Requires: pip install sdc-agents-smb[sheets]"
+description: "Introspect a Google Sheets spreadsheet, discover matching catalog components, and validate sample records. Requires: pip install sdc-agents-smb[sheets]"
 parameters:
   - name: datasource
     description: "Name of a configured Sheets datasource"
@@ -15,8 +15,3 @@ steps:
       datasource_name: "{{ datasource }}"
   - agent: validation
     tool: validate_batch
-    args:
-      sign: true
-      package: true
-  - agent: distribution
-    tool: distribute_batch
