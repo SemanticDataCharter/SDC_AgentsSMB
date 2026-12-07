@@ -779,7 +779,7 @@ class AssemblyToolset(BaseToolset):
         # Fetch each contextual slot from the catalog components endpoint. A
         # slot is a model field; the catalog filters by component TYPE, so each
         # slot is asked for by the type the DM field holds (dmgen.models.DM).
-        # Until 4.5.0 the slot name was sent as the type, and the catalog
+        # Before 4.1.0 the slot name was sent as the type, and the catalog
         # answered an empty list for the five slots that are not type names,
         # so subject, provider, protocol, workflow and acs were silently empty.
         contextual: dict[str, dict | None] = {slot: None for slot in CONTEXTUAL_SLOT_TYPES}

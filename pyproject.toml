@@ -27,8 +27,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "google-adk>=2.14.0",       # security floor; 2.14.0 is the first to allow opentelemetry-api 1.45.1
+    "google-adk[mcp]>=2.14.0",  # security floor; [mcp] for `sdc-agents serve --mcp` (an extra since ADK 2)
     "opentelemetry-api>=1.45.1",  # security floor (transitive via google-adk)
+    "mcp>=1.24,<2",             # serve --mcp uses the 1.x low-level Server API
     "litellm>=1.75.5",
     "click>=8",
     "pydantic>=2",

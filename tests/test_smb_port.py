@@ -187,3 +187,32 @@ async def test_validation_toolset_has_no_sign_tool(config):
     names = {t.name for t in await toolset.get_tools()}
     assert names == {"validate_instance", "settle_instance", "validate_batch"}
     await toolset.close()
+
+
+# --- Drift detection still works on a structure-only cache ---
+
+
+async def test_drift_detection_on_a_structure_only_cache(tmp_path):
+    from sdc_agents.toolsets.introspect import IntrospectToolset
+
+    csv_path = tmp_path / "people.csv"
+    csv_path.write_text("name,email\nAda,ada@example.com\nGrace,grace@example.com\n")
+    cfg = SDCAgentsConfig(
+        cache={"root": str(tmp_path / ".sdc-cache")},
+        audit={"path": str(tmp_path / ".sdc-cache" / "audit.jsonl")},
+        datasources={"people": {"type": "csv", "path": str(csv_path)}},
+    )
+    toolset = IntrospectToolset(config=cfg)
+
+    baseline = await toolset.detect_schema_drift("people")
+    assert baseline["drift_detected"] is False
+    unchanged = await toolset.detect_schema_drift("people")
+    assert unchanged["drift_detected"] is False
+
+    csv_path.write_text("name,email,phone\nAda,ada@example.com,1\nGrace,grace@example.com,2\n")
+    changed = await toolset.detect_schema_drift("people")
+    assert changed["drift_detected"] is True
+    assert "phone" in json.dumps(changed["added_columns"])
+
+    cache_text = (tmp_path / ".sdc-cache" / "introspections" / "people.json").read_text()
+    assert "ada@example.com" not in cache_text

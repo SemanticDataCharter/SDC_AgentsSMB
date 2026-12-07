@@ -8,7 +8,7 @@ driver-specific dependencies.
 Deprecated; to be removed in a later release: ``inspect_package``,
 ``distribute_package`` and ``distribute_batch``. They route artifact packages
 (``.pkg.zip``) that the validation service (VaaS) used to build; SDCStudio
-retired that service and 4.5.0 removed the code that called it, so nothing
+retired that service and 4.1.0 removed the code that called it, so nothing
 produces these packages any more. They still work on a package you already
 have, and warn on every call.
 """
