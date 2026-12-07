@@ -37,7 +37,7 @@ def test_pyproject_declares_the_floor():
     pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
     deps = tomllib.loads(pyproject.read_text())["project"]["dependencies"]
     assert "opentelemetry-api>=1.45.1" in deps
-    assert "google-adk>=2.14.0" in deps
+    assert "google-adk[mcp]>=2.14.0" in deps
 
 
 # Floors for runtime dependencies with advisories (pip-audit, 2026-11-15).
