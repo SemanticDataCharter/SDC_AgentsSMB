@@ -42,7 +42,7 @@ This document describes how the SDC open source components work together, from s
 │                                                                 │
 │  SDCStudio SaaS (commercial)                                   │
 │  ├── Catalog API (schema discovery, component browsing)        │
-│  ├── VaaS API (validation, signing, packaging)                 │
+│  ├── Verifiable Settlement Layer (settle, signed receipts)     │
 │  ├── Assembly API (component discovery, model assembly)        │
 │  └── Wallet API (balance, billing)                             │
 │                                                                 │
@@ -126,22 +126,24 @@ This document describes how the SDC open source components work together, from s
    Generator Agent → generate_instance / generate_batch
        │
        ▼
-   ./output/{ct_id}_{row}.xml (validated XML instances)
+   ./output/{ct_id}_{row}.xml (sample XML records for testing a model)
 
 7. VALIDATE
    Validation Agent → validate_instance / validate_batch
-       │                (VaaS API: structural + semantic validation)
+       │                (local sdcvalidator: structural + semantic,
+       │                 schema fetched once from the public catalog)
        ▼
-   ./output/{ct_id}_{row}.signed.xml
-   ./output/{ct_id}_{row}.pkg.zip
+   ./output/{ct_id}_{row}.recovered.xml   (mode='recover' only)
+   ./output/{ct_id}_{row}.receipt.json    (settle_instance only)
 
-8. DISTRIBUTE
-   Distribution Agent → distribute_package / distribute_batch
+8. BOOTSTRAP A DEVELOPMENT TRIPLESTORE (optional)
+   Distribution Agent → bootstrap_triplestore
        │
-       ├── Fuseki/GraphDB (SPARQL Graph Store Protocol)
-       ├── Neo4j (HTTP transactional API)
-       ├── REST API (configurable method + headers)
-       └── Filesystem (path pattern templating)
+       └── Fuseki/GraphDB (SDC4 ontologies + the model's schema RDF)
+
+SDC Agents SMB stop here: they are design-time tools. Live data becomes
+Governed Data Records in the application stack or Supabase kit that
+SDCStudio generates from the published model.
 ```
 
 ---
@@ -167,7 +169,7 @@ The fundamental security principle: **no agent has both datasource access AND ne
 │                    (no datasource access)                      │
 │                                                                │
 │  Catalog Agent       HTTPS to SDCStudio Catalog API           │
-│  Validation Agent    HTTPS to SDCStudio VaaS API              │
+│  Validation Agent    HTTPS: public catalog schemas, VSL settle│
 │  Assembly Agent      HTTPS to SDCStudio Assembly API          │
 │  Distribution Agent  local network to configured destinations │
 └────────────────────────────────────────────────────────────────┘

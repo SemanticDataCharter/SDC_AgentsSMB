@@ -306,7 +306,7 @@ def info(ctx: click.Context) -> None:
 
     tool_counts = {
         "assembly": 7,
-        "catalog": 7,
+        "catalog": 8,
         "distribution": 5,
         "generator": 3,
         "introspect": introspect_tools,

@@ -14,8 +14,8 @@ This skill gives OpenClaw users access to SDC's data integrity pipeline through 
 | `sdc_introspect_sql` | Introspect SQL database schema: columns, types, keys, constraints |
 | `sdc_introspect_notion` | Introspect Notion database properties and relations |
 | `sdc_detect_drift` | Compare current datasource structure against cached previous version |
-| `sdc_validate_batch` | Validate XML instances against SDC4 schemas |
-| `sdc_distribute_batch` | Distribute artifact packages to configured destinations |
+| `sdc_validate_batch` | Validate sample XML records locally against their published SDC4 schemas |
+| `sdc_distribute_batch` | Deprecated: distribute `.pkg.zip` packages, which nothing produces any more |
 | `sdc_download_package` | Download a published data model package (.zip) |
 | `sdc_audit_summary` | Show recent audit log entries |
 | `sdc_compliance_report` | Generate compliance report from audit/lineage logs |

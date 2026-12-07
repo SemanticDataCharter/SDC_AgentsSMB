@@ -2,7 +2,7 @@
 
 ## Overview
 
-SDC Agents SMB is the small/medium-business edition of the SDC Agents suite: purpose-scoped ADK agents for SDC4 data operations. It uses a **local LLM via Ollama** (no external model API key) and connects to the commercial SDCStudio SaaS backend for catalog, validation, and assembly. As with the rest of the suite, security is foundational: least-privilege agent scoping, named-reference inputs, and an append-only audit trail.
+SDC Agents SMB is the small/medium-business edition of the SDC Agents suite: purpose-scoped ADK agents for SDC4 data operations. It uses a **local LLM via Ollama** (no external model API key) and connects to the commercial SDCStudio SaaS backend for catalog, assembly and settlement. As with the rest of the suite, security is foundational: least-privilege agent scoping, named-reference inputs, and an append-only audit trail.
 
 ---
 
@@ -32,7 +32,7 @@ Security-conscious deployments should pin **`sdc-agents-smb>=4.0.0`**.
 SDC Agents SMB scopes each agent to a narrow `BaseToolset` and follows the same least-privilege design as the core SDC Agents suite. The SMB edition's posture differs from the core suite in two ways relevant to security:
 
 - **Local inference.** The LLM runs locally via Ollama, so prompt and instruction content used for inference does not leave the host. There is no external model-provider API key.
-- **SaaS datasource connectors.** In addition to local datasources, SMB can read from SaaS sources (Notion, Airtable, Google Sheets) and connects to the SDCStudio SaaS backend for catalog, validation, and assembly. These are the network egress points and use operator-configured credentials only.
+- **SaaS datasource connectors.** In addition to local datasources, SMB can read from SaaS sources (Notion, Airtable, Google Sheets) and connects to the SDCStudio SaaS backend for catalog, assembly and settlement. Validation is local. These are the network egress points and use operator-configured credentials only.
 
 ### Credential Scoping
 
@@ -92,7 +92,7 @@ Security updates are announced through `CHANGELOG.md`, GitHub release notes, and
 ## Related Security Resources
 
 - [SDC Agents](https://github.com/SemanticDataCharter/SDC_Agents) — the core suite and its detailed agent-isolation model
-- [SDCStudio](https://github.com/Axius-SDC/SDCStudio) — catalog, validation, and assembly backend
+- [SDCStudio](https://github.com/Axius-SDC/SDCStudio) — catalog, assembly and settlement backend
 - [SDCRM](https://github.com/SemanticDataCharter/SDCRM) — SDC4 Reference Model
 
 ---
