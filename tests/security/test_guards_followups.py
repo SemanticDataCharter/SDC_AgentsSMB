@@ -282,6 +282,38 @@ async def test_an_explicit_private_project_is_verified(tmp_path):
     assert result["status"] == "verified_private"
 
 
+# SDCStudio's modeler response as it now reads (project_name and project_is_public
+# from the default project's own row; both null without a default project).
+_MODELER_RESPONSE = {
+    "ct_id": "m1",
+    "name": "M",
+    "email": "m@example.com",
+    "project_ct_id": "p1",
+    "project_name": "Default project",
+    "prj_filter": True,
+    "projects": [{"ct_id": "p1", "name": "Default project"}],
+}
+
+
+@pytest.mark.parametrize(
+    "is_public, status",
+    [(False, "verified_private"), (None, "unverified")],
+    ids=["private", "null"],
+)
+async def test_the_current_modeler_response_shape(tmp_path, is_public, status):
+    data = dict(_MODELER_RESPONSE, project_is_public=is_public)
+    result = await _assembly(tmp_path, data, []).verify_project_scope()
+    assert result["status"] == status
+    assert result["project_name"] == "Default project"
+    assert ("warning" in result) is (is_public is None)
+
+
+async def test_the_current_modeler_response_shape_public_stops(tmp_path):
+    data = dict(_MODELER_RESPONSE, project_is_public=True)
+    with pytest.raises(ValueError, match="is public"):
+        await _assembly(tmp_path, data, []).verify_project_scope()
+
+
 # --- toolset loading ------------------------------------------------------------
 
 
