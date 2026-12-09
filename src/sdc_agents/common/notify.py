@@ -18,8 +18,16 @@ from email.mime.text import MIMEText
 
 import httpx
 
-from sdc_agents.common.audit import AuditLogger
+from sdc_agents.common.audit import REDACTED, AuditLogger, safe_error
 from sdc_agents.common.config import NotificationConfig, SDCAgentsConfig
+
+
+def _scrub(text: str, cfg: NotificationConfig) -> str:
+    """``text`` with every configured secret of the channel replaced."""
+    for secret in (cfg.bot_token, cfg.webhook_url, cfg.smtp_password):
+        if secret:
+            text = text.replace(secret, REDACTED)
+    return text
 
 
 class Notifier:
@@ -74,11 +82,13 @@ class Notifier:
                         }
                     )
             except Exception as exc:
+                # Never the exception text as is: an HTTP error names the full
+                # request URL, which carries the bot token or webhook secret.
                 results.append(
                     {
                         "channel": name,
                         "status": "failed",
-                        "error": str(exc),
+                        "error": _scrub(safe_error(exc), cfg),
                     }
                 )
 

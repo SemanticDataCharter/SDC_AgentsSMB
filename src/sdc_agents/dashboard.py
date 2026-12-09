@@ -16,7 +16,7 @@ from typing import Optional
 
 try:
     from fastapi import FastAPI, Query
-    from fastapi.responses import HTMLResponse, JSONResponse
+    from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 except ImportError:
     raise ImportError(
         "FastAPI is required for the audit dashboard. "
@@ -24,6 +24,32 @@ except ImportError:
     )
 
 app = FastAPI(title="SDC Agents SMB — Audit Dashboard", version="4.0.0")
+
+#: Host names the dashboard answers to. It binds to the loopback interface;
+#: a request naming any other host (a page that re-pointed its own name at
+#: 127.0.0.1) is refused, and so is a cross-site Origin.
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _host_name(value: str) -> str:
+    """The host part of a Host header or an Origin, without port or brackets."""
+    value = value.strip().lower()
+    if "://" in value:
+        value = value.split("://", 1)[1]
+    value = value.split("/", 1)[0]
+    if value.startswith("["):
+        return value[1:].split("]", 1)[0]
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
+@app.middleware("http")
+async def _local_only(request, call_next):
+    host = _host_name(request.headers.get("host", ""))
+    origin = request.headers.get("origin")
+    if host not in _LOCAL_HOSTS or (origin is not None and _host_name(origin) not in _LOCAL_HOSTS):
+        return PlainTextResponse("Forbidden: the dashboard answers local requests only.", 403)
+    return await call_next(request)
+
 
 # Set by CLI before uvicorn.run()
 _audit_path: str = ".sdc-cache/audit.jsonl"
@@ -144,8 +170,6 @@ async def export_records(
                         "duration_ms": r.get("duration_ms", ""),
                     }
                 )
-        from fastapi.responses import PlainTextResponse
-
         return PlainTextResponse(output.getvalue(), media_type="text/csv")
 
     return JSONResponse({"records": records, "count": len(records)})
@@ -234,15 +258,22 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 </table>
 
 <script>
+// Audit values are data: every one is escaped before it reaches innerHTML.
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c]);
+}
+
 async function loadData() {
   const agent = document.getElementById('agentFilter').value;
   const hours = document.getElementById('hoursFilter').value;
   const tool = document.getElementById('toolFilter').value;
 
   let url = '/api/records?limit=500';
-  if (agent) url += '&agent=' + agent;
-  if (hours) url += '&last_hours=' + hours;
-  if (tool) url += '&tool=' + tool;
+  if (agent) url += '&agent=' + encodeURIComponent(agent);
+  if (hours) url += '&last_hours=' + encodeURIComponent(hours);
+  if (tool) url += '&tool=' + encodeURIComponent(tool);
 
   const resp = await fetch(url);
   const data = await resp.json();
@@ -254,21 +285,21 @@ async function loadData() {
 
   document.getElementById('stats').innerHTML = `
     <div class="stat"><div class="label">Total Records</div>
-      <div class="value">${agg.total_records}</div></div>
+      <div class="value">${esc(agg.total_records)}</div></div>
     <div class="stat"><div class="label">Agents</div>
       <div class="value">${Object.keys(agg.by_agent).length}</div></div>
     <div class="stat"><div class="label">Avg Duration</div>
-      <div class="value">${agg.avg_duration_ms}ms</div></div>
+      <div class="value">${esc(agg.avg_duration_ms)}ms</div></div>
   `;
 
   // Export links
   let exportUrl = '/api/export?format=';
-  if (agent) exportUrl += '&agent=' + agent;
-  if (hours) exportUrl += '&last_hours=' + hours;
-  if (tool) exportUrl += '&tool=' + tool;
+  if (agent) exportUrl += '&agent=' + encodeURIComponent(agent);
+  if (hours) exportUrl += '&last_hours=' + encodeURIComponent(hours);
+  if (tool) exportUrl += '&tool=' + encodeURIComponent(tool);
   document.getElementById('exportLinks').innerHTML = `
-    <a href="${exportUrl}json" target="_blank">Export JSON</a>
-    <a href="${exportUrl}csv" target="_blank">Export CSV</a>
+    <a href="${esc(exportUrl)}json" target="_blank">Export JSON</a>
+    <a href="${esc(exportUrl)}csv" target="_blank">Export CSV</a>
   `;
 
   // Records table
@@ -277,13 +308,14 @@ async function loadData() {
     const agent = r.agent || '?';
     const inputs = r.inputs ? Object.keys(r.inputs).join(', ') : '';
     const ts = r.timestamp ? r.timestamp.substring(0, 19).replace('T', ' ') : '?';
-    const dur = r.duration_ms ? r.duration_ms.toFixed(1) + 'ms' : '?';
+    const dur = typeof r.duration_ms === 'number' ? r.duration_ms.toFixed(1) + 'ms' : '?';
+    const agentClass = /^[a-z_]+$/.test(agent) ? agent : 'unknown';
     return `<tr>
-      <td>${ts}</td>
-      <td><span class="agent-tag agent-${agent}">${agent}</span></td>
-      <td>${r.tool || '?'}</td>
-      <td>${dur}</td>
-      <td style="color:#94a3b8;font-size:12px">${inputs}</td>
+      <td>${esc(ts)}</td>
+      <td><span class="agent-tag agent-${agentClass}">${esc(agent)}</span></td>
+      <td>${esc(r.tool || '?')}</td>
+      <td>${esc(dur)}</td>
+      <td style="color:#94a3b8;font-size:12px">${esc(inputs)}</td>
     </tr>`;
   }).join('');
 }
