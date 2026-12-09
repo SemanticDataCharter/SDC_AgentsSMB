@@ -41,7 +41,7 @@ SDC's Introspect Agent produces a **13-field standardized analysis per column**:
 
 An SMB owner asks "can you show me every time my system accessed customer data this quarter?" OpenClaw has no answer. It does not log tool invocations in a structured, queryable format. There is no audit trail.
 
-SDC logs every tool call to append-only JSONL: timestamp, agent name, tool name, sanitized inputs, summarized outputs, and duration in milliseconds. Credential values matching `connection`, `token`, `key`, `password`, or `secret` are redacted automatically. Standard mode summarizes outputs for efficiency; verbose mode logs full payloads for forensics. The log cannot be edited or deleted — it is append-only by design.
+SDC logs every tool call to append-only JSONL: timestamp, agent name, tool name, sanitized inputs, summarized outputs, and duration in milliseconds. Credentials are redacted automatically, by key name and inside string values. Standard mode summarizes outputs for efficiency; verbose mode logs full payloads for forensics. Calls that fail or are refused are logged too. The file is opened for append only and created with mode 0600; it is not tamper-evident, so anyone who can write as the same OS user can change it.
 
 When a regulator asks "who accessed what, when, and what happened?" SDC has a machine-readable answer. OpenClaw has a chat history.
 
@@ -120,7 +120,7 @@ Every tool call produces a JSONL record:
 }
 ```
 
-Credentials are redacted before logging. The file is append-only. `sdc-agents audit show --last 24h --agent introspect` queries it from the CLI. OpenClaw has no comparable audit mechanism.
+Credentials are redacted before logging. The file is opened for append only (not tamper-evident). `sdc-agents audit show --last 24h --agent introspect` queries it from the CLI. OpenClaw has no comparable audit mechanism.
 
 ### 7. Standards-Based Distribution
 

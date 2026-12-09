@@ -22,20 +22,23 @@ MODEL_CT_ID = "jsi5yxnvzsmsisgn2bvelkni"
 MODEL_XSD = SAMPLE / f"dm-{MODEL_CT_ID}.xsd"
 SDC4 = "https://semanticdatacharter.com/ns/sdc4/"
 
-SIMPLE_SKELETON = "<r>\n<a>{{A}}</a>\n<b attr='{{B}}'>{{B}}</b>\n<c>{{C}}</c>\n</r>"
+SIMPLE_SKELETON = (
+    "<order>\n<item>__P_item__</item>\n"
+    "<note kind='__P_note__'>__P_note__</note>\n<gift>__P_gift__</gift>\n</order>"
+)
 
 MODEL_SKELETON = f"""<?xml version="1.0" encoding="UTF-8"?>
 <sdc4:dm-{MODEL_CT_ID} xmlns:sdc4="{SDC4}">
     <dm-label>StatePopulation</dm-label>
     <dm-language>en-US</dm-language>
     <dm-encoding>utf-8</dm-encoding>
-    <instance_id>{{{{ID}}}}</instance_id>
+    <instance_id>__P_id__</instance_id>
     <sdc4:ms-wnpz4qyrk369gnsivfsmysdf>
         <label>StatePopulation Data Cluster</label>
         <sdc4:ms-ahfdavxt7dpx960rqi1qtb0l>
             <sdc4:ms-q1ey1sf5otsa97e76kb06hco>
                 <label>Adult Population</label>
-                <xdcount-value>{{{{COUNT}}}}</xdcount-value>
+                <xdcount-value>__P_count__</xdcount-value>
                 <xdcount-units>
                     <label>Adult Population_units</label>
                     <xdstring-value>people</xdstring-value>
@@ -110,11 +113,11 @@ def simple(tmp_path):
         "simplemodel",
         SIMPLE_SKELETON,
         [
-            _field("{{A}}", "ca", "a"),
-            _field("{{B}}", "cb", "b"),
-            _field("{{C}}", "cc", "c", required=False),
+            _field("__P_item__", "ca", "item"),
+            _field("__P_note__", "cb", "note"),
+            _field("__P_gift__", "cc", "gift", required=False),
         ],
-        {"a": "ca", "b": "cb", "c": "cc"},
+        {"item": "ca", "note": "cb", "gift": "cc"},
     )
 
 
@@ -124,7 +127,10 @@ def model(tmp_path):
         tmp_path,
         MODEL_CT_ID,
         MODEL_SKELETON,
-        [_field("{{ID}}", "cid", "instance_id"), _field("{{COUNT}}", "ccount", "xdcount-value")],
+        [
+            _field("__P_id__", "cid", "instance_id"),
+            _field("__P_count__", "ccount", "xdcount-value"),
+        ],
         {"id": "cid", "count": "ccount"},
         xsd=MODEL_XSD,
         csv_rows=[{"id": "row-0", "count": "12"}, {"id": "row-1", "count": "several"}],
@@ -137,23 +143,29 @@ def model(tmp_path):
 
 async def test_special_characters_are_escaped_and_the_file_parses(simple):
     value = "Smith & Sons <Ltd> \"quoted\" 'single'"
-    result = await simple.generate_instance("m", record={"a": value, "b": "x&y", "c": "ok"})
+    result = await simple.generate_instance(
+        "m", record={"item": value, "note": "x&y", "gift": "ok"}
+    )
     root = ET.parse(result["xml_path"]).getroot()
-    assert root.find("a").text == value
-    assert root.find("b").text == "x&y" and root.find("b").get("attr") == "x&y"
+    assert root.find("item").text == value
+    assert root.find("note").text == "x&y" and root.find("note").get("kind") == "x&y"
 
 
 async def test_markup_in_a_value_stays_text(simple):
     value = "</a><injected/><a>"
-    result = await simple.generate_instance("m", record={"a": value, "b": "ok", "c": "ok"})
+    result = await simple.generate_instance(
+        "m", record={"item": value, "note": "ok", "gift": "ok"}
+    )
     root = ET.parse(result["xml_path"]).getroot()
     assert root.find("injected") is None
-    assert root.find("a").text == value
+    assert root.find("item").text == value
 
 
 async def test_a_value_that_cannot_be_xml_is_refused_and_nothing_is_written(simple, tmp_path):
     with pytest.raises(ValueError, match="not well-formed"):
-        await simple.generate_instance("m", record={"a": "bell\x07char", "b": "ok", "c": "ok"})
+        await simple.generate_instance(
+            "m", record={"item": "bell\x07char", "note": "ok", "gift": "ok"}
+        )
     assert list((tmp_path / "output").glob("*.xml")) == []
 
 
@@ -161,24 +173,27 @@ async def test_a_doctype_in_the_instance_is_refused(tmp_path):
     toolset = _setup(
         tmp_path,
         "dtdmodel",
-        '<?xml version="1.0"?>\n<!DOCTYPE r [<!ENTITY e "x">]>\n<r><a>{{A}}</a></r>',
-        [_field("{{A}}", "ca", "a")],
-        {"a": "ca"},
+        '<?xml version="1.0"?>\n<!DOCTYPE order [<!ENTITY e "x">]>\n'
+        "<order><item>__P_item__</item></order>",
+        [_field("__P_item__", "ca", "item")],
+        {"item": "ca"},
     )
     with pytest.raises(ValueError, match="DOCTYPE"):
-        await toolset.generate_instance("m", record={"a": "v"})
+        await toolset.generate_instance("m", record={"item": "v"})
     assert list((tmp_path / "output").glob("*.xml")) == []
 
 
 async def test_a_value_containing_another_placeholder_is_not_substituted_again(simple):
-    result = await simple.generate_instance("m", record={"a": "ok", "b": "{{A}} and {{C}}"})
+    result = await simple.generate_instance(
+        "m", record={"item": "ok", "note": "__P_item__ and __P_gift__"}
+    )
     assert "errors" not in result
     root = ET.parse(result["xml_path"]).getroot()
-    assert root.find("a").text == "ok"
-    # The value keeps its text, and removing the unfilled optional {{C}}
+    assert root.find("item").text == "ok"
+    # The value keeps its text, and removing the unfilled optional gift
     # element did not remove the line the value landed on.
-    assert root.find("b").text == "{{A}} and {{C}}"
-    assert root.find("c") is None
+    assert root.find("note").text == "__P_item__ and __P_gift__"
+    assert root.find("gift") is None
 
 
 async def test_preview_is_escaped_and_parsed_too(tmp_path):
@@ -186,19 +201,19 @@ async def test_preview_is_escaped_and_parsed_too(tmp_path):
         tmp_path,
         "simplemodel",
         SIMPLE_SKELETON,
-        [_field("{{A}}", "ca", "a"), _field("{{B}}", "cb", "b")],
-        {"a": "ca", "b": "cb"},
-        csv_rows=[{"a": "1 < 2", "b": "fine"}],
+        [_field("__P_item__", "ca", "item"), _field("__P_note__", "cb", "note")],
+        {"item": "ca", "note": "cb"},
+        csv_rows=[{"item": "1 < 2", "note": "fine"}],
     )
     result = await toolset.generate_preview("m", row_index=0)
-    assert ET.fromstring(result["xml"]).find("a").text == "1 < 2"
+    assert ET.fromstring(result["xml"]).find("item").text == "1 < 2"
 
 
 # --- conformance and ExceptionalValues ---------------------------------------
 
 
 async def test_without_a_cached_schema_conformance_is_reported_as_not_checked(simple):
-    result = await simple.generate_instance("m", record={"a": "1", "b": "2"})
+    result = await simple.generate_instance("m", record={"item": "1", "note": "2"})
     assert result["conformance_status"] == "not_checked"
     assert "catalog_download_schema_xsd" in result["conformance"]["reason"]
     assert result["exceptional_values"] == []
@@ -267,10 +282,25 @@ async def test_a_structural_problem_is_reported_not_hidden(tmp_path):
         tmp_path,
         MODEL_CT_ID,
         skeleton,
-        [_field("{{ID}}", "cid", "instance_id"), _field("{{COUNT}}", "ccount", "xdcount-value")],
+        [
+            _field("__P_id__", "cid", "instance_id"),
+            _field("__P_count__", "ccount", "xdcount-value"),
+        ],
         {"id": "cid", "count": "ccount"},
         xsd=MODEL_XSD,
     )
     result = await toolset.generate_instance("m", record={"id": "x", "count": "3"})
     assert result["conformance_status"] == "structural_errors"
     assert result["conformance"]["errors"]
+
+
+async def test_a_batch_that_runs_past_the_last_row_logs_no_error(model):
+    result = await model.generate_batch("m", limit=10)
+    assert result["count"] == 2
+    records = read_audit_records(model._audit)
+    assert [r["tool"] for r in records] == [
+        "generate_instance",
+        "generate_instance",
+        "generate_batch",
+    ]
+    assert all(r["outputs"].get("status") != "error" for r in records)

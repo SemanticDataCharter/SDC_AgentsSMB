@@ -51,8 +51,12 @@ _VALUE_PATTERNS = [
     (re.compile(r"(?i)(/bot)[0-9]+:[A-Za-z0-9_\-]+"), r"\1" + REDACTED),
     # Slack incoming webhook path
     (re.compile(r"(?i)(hooks\.slack\.com/services/)[^\s'\"]+"), r"\1" + REDACTED),
-    # Authorization header values
-    (re.compile(r"(?i)\b(Bearer|Token|Basic)\s+[A-Za-z0-9._~+/=\-]{8,}"), r"\1 " + REDACTED),
+    # Authorization header values: the scheme as written, then a credential
+    # with at least one digit (so prose such as "Token validation" is left alone)
+    (
+        re.compile(r"\b(Bearer|Token|Basic) (?=[A-Za-z0-9._~+/=\-]*\d)[A-Za-z0-9._~+/=\-]{12,}"),
+        r"\1 " + REDACTED,
+    ),
 ]
 
 # Output keys whose scalar values survive the ``standard`` summary, so the

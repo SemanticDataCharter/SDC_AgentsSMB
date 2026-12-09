@@ -59,9 +59,9 @@ async def test_a_sqlite_query_is_interrupted_at_its_timeout(tmp_path):
 @pytest.mark.parametrize(
     "query",
     [
-        'SELECT U&"\\0070g_sleep"(5)',
-        'SELECT u&"pg_\\0073leep"(5)',
-        "SELECT U&\"set_\\0063onfig\"('a', 'b', true)",
+        'SELECT U&"pg\\005fsleep"(2)',
+        "SELECT u&\"\\0070g_read_file\"('/etc/hosts')",
+        "SELECT U&\"dblin\\006b\"('host=h', 'SELECT 1')",
     ],
 )
 def test_unicode_escaped_identifiers_are_refused(query):
@@ -104,21 +104,21 @@ def test_type_mismatch_annotations_store_no_source_values(tmp_path):
         {
             "columns": [
                 {
-                    "name": "amount",
+                    "name": "weight_kg",
                     "data_type": "integer",
-                    "sample_values": ["10", "20", "30", "PRIVATE-VALUE-42"],
+                    "sample_values": ["7", "8", "9", "not-a-number-xyz"],
                 }
             ]
         },
     )
     stored = "".join(p.read_text() for p in (tmp_path / "ann").rglob("*") if p.is_file())
     assert "type_mismatch" in stored
-    assert "PRIVATE-VALUE-42" not in stored
+    assert "not-a-number-xyz" not in stored
 
 
 async def test_mongodb_field_type_is_the_most_common_one(tmp_path, monkeypatch):
     """The pick no longer depends on set iteration order (the hash seed)."""
-    docs = [{"amount": 10}, {"amount": 20}, {"amount": 30}, {"amount": "text"}]
+    docs = [{"weight": 4}, {"weight": 5}, {"weight": 6}, {"weight": "heavy"}]
 
     class Cursor:
         def limit(self, n):
@@ -168,7 +168,7 @@ async def test_mongodb_field_type_is_the_most_common_one(tmp_path, monkeypatch):
         },
     )
     result = await IntrospectToolset(config=config).introspect_mongodb("m")
-    (col,) = [c for c in result["columns"] if c["name"] == "amount"]
+    (col,) = [c for c in result["columns"] if c["name"] == "weight"]
     assert col["metadata"]["bson_type"] == "int"
 
 
@@ -183,7 +183,7 @@ def _assembly(tmp_path, modeler: dict, calls: list) -> AssemblyToolset:
         if request.url.path == "/api/v1/wallet/":
             return httpx.Response(200, json={"balance": "1.00"})
         if request.url.path == "/api/v1/dmgen/assemble/":
-            return httpx.Response(200, json={"ct_id": "dm1", "title": "T"})
+            return httpx.Response(200, json={"ct_id": "dm1", "title": "Order"})
         return httpx.Response(404)
 
     config = SDCAgentsConfig(
@@ -206,25 +206,28 @@ PRIVATE = {"project_ct_id": "p1", "project_name": "Mine", "project_is_public": F
     "tree, contextual",
     [
         (
-            {"label": "T", "components": [{"ct_id": "c1"}]},
-            {"party": {"label": "New", "data_type": "XdString"}},
+            {"label": "Order", "components": [{"ct_id": "reuse01"}]},
+            {"attestation": {"label": "Signer", "data_type": "XdString"}},
         ),
         (
-            {"label": "T", "components": [{"ct_id": "c1"}]},
-            {"parties": [{"label": "New", "data_type": "XdString"}]},
+            {"label": "Order", "components": [{"ct_id": "reuse01"}]},
+            {"witnesses": [{"label": "Witness", "data_type": "XdString"}]},
         ),
         (
             {
-                "label": "T",
+                "label": "Order",
                 "components": [
-                    {"ct_id": "c1", "components": [{"label": "Inner", "data_type": "XdString"}]}
+                    {
+                        "ct_id": "reuse01",
+                        "components": [{"label": "Inner", "data_type": "XdString"}],
+                    }
                 ],
             },
             None,
         ),
         (
             {
-                "label": "T",
+                "label": "Order",
                 "clusters": [
                     {
                         "label": "C",
@@ -244,7 +247,7 @@ PRIVATE = {"project_ct_id": "p1", "project_name": "Mine", "project_is_public": F
 async def test_every_new_component_goes_to_review(tmp_path, tree, contextual):
     calls: list = []
     toolset = _assembly(tmp_path, PRIVATE, calls)
-    result = await toolset.assemble_model("T", "d", tree, contextual)
+    result = await toolset.assemble_model("Order", "d", tree, contextual)
     assert result["mode"] == "pending_review"
     assert result["summary"]["mint_count"] == 1
     assert ("POST", "/api/v1/dmgen/assemble/") not in calls
@@ -254,8 +257,8 @@ async def test_submit_checks_the_project_again(tmp_path):
     calls: list = []
     modeler = dict(PRIVATE)
     toolset = _assembly(tmp_path, modeler, calls)
-    tree = {"label": "T", "components": [{"label": "New", "data_type": "XdString"}]}
-    pending = await toolset.assemble_model("T", "d", tree)
+    tree = {"label": "Order", "components": [{"label": "New", "data_type": "XdString"}]}
+    pending = await toolset.assemble_model("Order", "d", tree)
     manifest_path = Path(pending["manifest_path"])
     manifest = json.loads(manifest_path.read_text())
     manifest["status"] = "approved"
@@ -299,9 +302,9 @@ def _registered(name="sdc-toolset-notion", **changes) -> dict:
 @pytest.mark.parametrize(
     "manifest",
     [
-        _registered(module="subprocess", toolset_class="Popen"),
+        _registered(module="json", toolset_class="JSONDecoder"),
         _registered(module="sdc_agents.toolsets.not_registered"),
-        _registered(**{"security.datasource_types": ["sheets"]}),
+        _registered(**{"security.datasource_types": ["airtable"]}),
         _registered(**{"security.network_access": False}),
         _registered(**{"security.network_hosts": ["elsewhere.example"]}),
         _registered(**{"security.audit_compliant": False}),

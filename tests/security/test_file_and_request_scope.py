@@ -85,6 +85,33 @@ async def test_manifest_names_cannot_leave_the_destination(tmp_path, ct_id, file
     assert written == []
 
 
+async def test_a_destination_whose_fixed_part_ends_inside_a_name_still_delivers(tmp_path):
+    config = _config(
+        tmp_path,
+        destinations={
+            "archive": {
+                "type": "filesystem",
+                "path": str(tmp_path / "store") + "/archive-{ct_id}/",
+                "create_directories": True,
+            }
+        },
+    )
+    pkg = Path(config.output.directory) / "p.pkg.zip"
+    pkg.write_bytes(
+        _package(
+            {
+                "ct_id": "model",
+                "instance_id": "inst1",
+                "artifacts": [{"type": "xml", "filename": "r.xml", "destination": "archive"}],
+            },
+            {"r.xml": b"<r/>"},
+        )
+    )
+    result = await DistributionToolset(config=config).distribute_package(str(pkg))
+    assert result["artifacts_distributed"] == 1
+    assert (tmp_path / "store" / "archive-model" / "r.xml").is_file()
+
+
 async def test_a_well_formed_manifest_is_still_delivered(tmp_path):
     dest_root = tmp_path / "archive"
     config = _config(
@@ -129,18 +156,18 @@ def _zip_catalog(tmp_path: Path) -> CatalogToolset:
 @pytest.mark.parametrize("where", ["ABS", "../sibling", "sub/../../sibling"])
 async def test_download_package_refuses_a_directory_outside_the_output_directory(tmp_path, where):
     toolset = _zip_catalog(tmp_path)
-    target = str(tmp_path / "chosen" / "deep") if where == "ABS" else where
+    target = str(tmp_path / "beside" / "nested") if where == "ABS" else where
     with pytest.raises(PermissionError):
-        await toolset.download_package("abc", output_dir=target)
-    assert not list(tmp_path.rglob("abc.pkg.zip"))
+        await toolset.download_package("pkgmodel", output_dir=target)
+    assert not list(tmp_path.rglob("pkgmodel.pkg.zip"))
 
 
 async def test_download_package_accepts_a_subdirectory_of_the_output_directory(tmp_path):
     toolset = _zip_catalog(tmp_path)
-    result = await toolset.download_package("abc", output_dir="packages")
-    assert Path(result["package_path"]) == tmp_path / "out" / "packages" / "abc.pkg.zip"
-    assert (await toolset.download_package("abc"))["package_path"] == str(
-        tmp_path / "out" / "abc.pkg.zip"
+    result = await toolset.download_package("pkgmodel", output_dir="packages")
+    assert Path(result["package_path"]) == tmp_path / "out" / "packages" / "pkgmodel.pkg.zip"
+    assert (await toolset.download_package("pkgmodel"))["package_path"] == str(
+        tmp_path / "out" / "pkgmodel.pkg.zip"
     )
 
 
@@ -148,7 +175,7 @@ async def test_download_package_accepts_a_subdirectory_of_the_output_directory(t
 
 
 @pytest.mark.parametrize("tool", ["catalog_download_skeleton", "catalog_download_schema_rdf"])
-@pytest.mark.parametrize("bad", ["../../wallet/?x=", "../other", "a/b", ".."])
+@pytest.mark.parametrize("bad", ["../../billing/?q=", "../other", "a/b", ".."])
 async def test_catalog_ids_are_checked_before_any_request(tmp_path, tool, bad):
     seen = []
     transport = httpx.MockTransport(lambda r: seen.append(str(r.url)) or httpx.Response(200))
@@ -171,11 +198,11 @@ def _settling_toolset(config) -> ValidationToolset:
 async def test_the_receipt_is_not_written_through_a_link_out_of_the_output_directory(tmp_path):
     config = _config(tmp_path)
     out = Path(config.output.directory)
-    record = out / "rec.xml"
+    record = out / "order7.xml"
     shutil.copy(SAMPLE / "sdc4_test_instance_valid.xml", record)
     elsewhere = tmp_path / "elsewhere.txt"
     elsewhere.write_text("unchanged")
-    (out / "rec.receipt.json").symlink_to(elsewhere)
+    (out / "order7.receipt.json").symlink_to(elsewhere)
 
     result = await _settling_toolset(config).settle_instance(
         xml_path=str(record),
@@ -192,10 +219,10 @@ async def test_recover_mode_keeps_its_report_when_the_recovered_file_is_a_link_o
     config = _config(tmp_path)
     out = Path(config.output.directory)
     schema = Path(shutil.copy(SAMPLE / "sdc4_test_schema.xsd", out / "schema.xsd"))
-    record = Path(shutil.copy(SAMPLE / "sdc4_test_instance_invalid.xml", out / "rec.xml"))
+    record = Path(shutil.copy(SAMPLE / "sdc4_test_instance_invalid.xml", out / "order7.xml"))
     elsewhere = tmp_path / "elsewhere.xml"
     elsewhere.write_text("unchanged")
-    (out / "rec.recovered.xml").symlink_to(elsewhere)
+    (out / "order7.recovered.xml").symlink_to(elsewhere)
 
     toolset = _settling_toolset(config)
     result = await toolset.validate_instance(str(record), schema_path=str(schema), mode="recover")

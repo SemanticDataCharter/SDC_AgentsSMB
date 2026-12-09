@@ -103,6 +103,7 @@ accepted, and the minimum sdcvalidator moves to 4.7.0.
 
 ### Changed
 - Minimum `sdcvalidator` is 4.7.0 (`recover()`).
+- `fastapi` is in the `dev` extra, so the dashboard tests run in CI.
 - The audit file is created with mode 0600. README and SECURITY.md describe it as an
   append-opened log, not a tamper-evident one.
 

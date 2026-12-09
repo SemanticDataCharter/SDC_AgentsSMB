@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from sdc_agents.common.audit import AuditLogger, audited
+from sdc_agents.common.audit import AuditLogger
 from sdc_agents.common.compliance import ComplianceReporter
 from sdc_agents.common.config import SDCAgentsConfig
 from sdc_agents.common.notify import Notifier
@@ -37,7 +37,8 @@ def test_credentials_under_other_key_names_and_in_values_are_redacted(tmp_audit)
             "passwd": "pw-in-passwd",
             "webhook_url": FAKE_HOOK,
             "pair": ("ok", {"password": "pw-in-tuple"}),
-            "note": "sent with Token abcdefghijklmnopqrst",
+            "note": "sent with Token 4f9a2c7e1b3d5f6a8c0e",
+            "prose": "Token validation uses Basic authentication",
         },
         outputs={},
         start_time=time.monotonic(),
@@ -52,10 +53,12 @@ def test_credentials_under_other_key_names_and_in_values_are_redacted(tmp_audit)
         "pw-in-passwd",
         "fakewebhooksecret",
         "pw-in-tuple",
+        "4f9a2c7e1b3d5f6a8c0e",
     ):
         assert leaked not in text, leaked
     (record,) = read_audit_records(tmp_audit)
     assert record["inputs"]["url"].endswith("@example.test/path")
+    assert record["inputs"]["prose"] == "Token validation uses Basic authentication"
 
 
 def test_the_audit_file_is_private_to_its_owner(tmp_path):
@@ -82,18 +85,19 @@ def test_standard_level_keeps_outcomes(tmp_path):
 # --- failed calls ---------------------------------------------------------------
 
 
-class _Toolset:
-    def __init__(self, audit):
-        self._audit = audit
-
-    @audited("demo")
-    async def lookup(self, name: str, options: dict | None = None) -> dict:
-        if name == "missing":
-            raise KeyError("Unknown datasource 'missing'")
-        return {"ok": True}
-
-
 async def test_a_call_that_raises_is_logged_and_still_raises(tmp_path):
+    from sdc_agents.common.audit import audited
+
+    class _Toolset:
+        def __init__(self, audit):
+            self._audit = audit
+
+        @audited("demo")
+        async def lookup(self, name: str, options: dict | None = None) -> dict:
+            if name == "missing":
+                raise KeyError("Unknown datasource 'missing'")
+            return {"ok": True}
+
     audit = AuditLogger(tmp_path / "audit.jsonl")
     toolset = _Toolset(audit)
     with pytest.raises(KeyError):
@@ -114,19 +118,19 @@ async def test_refused_tool_calls_reach_the_log(tmp_path):
 
     db = tmp_path / "d.db"
     with sqlite3.connect(db) as conn:
-        conn.execute("CREATE TABLE t (x INTEGER)")
+        conn.execute("CREATE TABLE items (qty INTEGER)")
     config = SDCAgentsConfig(
         cache={"root": str(tmp_path / ".sdc-cache")},
         audit={"path": str(tmp_path / "audit.jsonl")},
         output={"directory": str(tmp_path / "out")},
-        datasources={"db": {"type": "sql", "connection_string": f"sqlite+aiosqlite:///{db}"}},
+        datasources={"shop": {"type": "sql", "connection_string": f"sqlite+aiosqlite:///{db}"}},
     )
     toolset = IntrospectToolset(config=config)
-    await toolset.introspect_sql("db", "SELECT x FROM t")
+    await toolset.introspect_sql("shop", "SELECT qty FROM items")
     for ds, query, exc in (
-        ("db", "DELETE FROM t", PermissionError),
-        ("nope", "SELECT x FROM t", KeyError),
-        ("db", "SELECT nosuchcol FROM t", Exception),
+        ("shop", "UPDATE items SET qty = 0", PermissionError),
+        ("missing_ds", "SELECT qty FROM items", KeyError),
+        ("shop", "SELECT not_a_column FROM items", Exception),
     ):
         with pytest.raises(exc):
             await toolset.introspect_sql(ds, query)

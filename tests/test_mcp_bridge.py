@@ -24,12 +24,12 @@ pytestmark = pytest.mark.skipif(not SDC_AGENTS.exists(), reason="sdc-agents not 
 
 @pytest.fixture
 def workdir(tmp_path: Path) -> Path:
-    (tmp_path / "people.csv").write_text("name,age\nAda,36\nAlan,41\n")
+    (tmp_path / "staff.csv").write_text("badge,shift\nB-11,early\nB-12,late\n")
     (tmp_path / "sdc-agents.yaml").write_text(
         "cache:\n  root: .sdc-cache\n"
         "audit:\n  path: .sdc-cache/audit.jsonl\n"
         "output:\n  directory: out\n"
-        "datasources:\n  people:\n    type: csv\n    path: people.csv\n"
+        "datasources:\n  staff:\n    type: csv\n    path: staff.csv\n"
     )
     return tmp_path
 
@@ -51,7 +51,7 @@ async def test_an_unknown_tool_is_an_error_result_and_is_logged(workdir, monkeyp
         async with ClientSession(read, write) as session:
             await session.initialize()
             unknown = await session.call_tool("no_such_tool", {})
-            known = await session.call_tool("introspect_csv", {"datasource_name": "people"})
+            known = await session.call_tool("introspect_csv", {"datasource_name": "staff"})
     assert unknown.isError is True
     assert "Unknown tool" in unknown.content[0].text
     assert known.isError is False
@@ -65,7 +65,7 @@ def test_the_openclaw_bridge_completes_the_handshake_before_calling(workdir):
     index = (REPO / "openclaw-sdc" / "src" / "index.js").as_uri()
     script.write_text(
         f'import {{ executeTool, shutdown }} from "{index}";\n'
-        'const out = await executeTool("sdc_introspect_csv", { datasource_name: "people" });\n'
+        'const out = await executeTool("sdc_introspect_csv", { datasource_name: "staff" });\n'
         "console.log(JSON.stringify(out));\n"
         "shutdown();\n"
         "process.exit(0);\n"
@@ -77,4 +77,4 @@ def test_the_openclaw_bridge_completes_the_handshake_before_calling(workdir):
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout.strip().splitlines()[-1])
     assert not out.startswith("SDC Error"), out
-    assert json.loads(out)["datasource"] == "people"
+    assert json.loads(out)["datasource"] == "staff"

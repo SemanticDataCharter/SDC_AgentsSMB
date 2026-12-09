@@ -452,7 +452,11 @@ class GeneratorToolset(BaseToolset):
         conformance_counts: dict[str, int] = {}
         for i in range(offset, offset + limit):
             try:
-                result = await self.generate_instance(mapping_name=mapping_name, row_index=i)
+                # The unwrapped method: running past the last row ends the
+                # batch normally and must not be logged as a failed call.
+                result = await GeneratorToolset.generate_instance.__wrapped__(
+                    self, mapping_name=mapping_name, row_index=i
+                )
                 files.append(result["xml_path"])
                 if "errors" in result:
                     errors.append({"row": i, "error": result["errors"]})

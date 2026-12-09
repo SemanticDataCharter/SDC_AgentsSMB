@@ -201,7 +201,12 @@ class DistributionToolset(BaseToolset):
         check_name(ct_id, "manifest ct_id")
         check_name(instance_id, "manifest instance_id")
         check_name(filename, "artifact filename")
-        root = Path(path_pattern.split("{", 1)[0] or ".")
+        # The fixed part of the pattern; when it ends inside a name
+        # ("archive-{ct_id}/"), its directory.
+        prefix = path_pattern.split("{", 1)[0]
+        if "{" in path_pattern and not prefix.endswith(("/", "\\")):
+            prefix = str(Path(prefix).parent) if prefix else ""
+        root = Path(prefix or ".")
         dest_str = path_pattern.replace("{ct_id}", ct_id).replace("{instance_id}", instance_id)
         dest_dir = Path(dest_str)
         output_file = check_inside(dest_dir / filename, root, "artifact destination")

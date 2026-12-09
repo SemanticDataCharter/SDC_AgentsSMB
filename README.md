@@ -201,7 +201,7 @@ code at every log level; the reason, which can quote the source value, only at
 
 - **Purpose scoping** — each agent has a narrow tool set, no mega-agent
 - **Security isolation** — no agent has both datasource access AND network access
-- **Private project enforcement** — created components go to non-public SDCStudio projects only
+- **Project scope check** — before assembling and again before submitting an approved manifest, `verify_project_scope` refuses a default project SDCStudio reports as public. When SDCStudio does not report the project's visibility, the status is `unverified` with a warning, and assembly proceeds
 - **Read-only datasources** — a SQL query must parse as a single `SELECT` (or `WITH ... SELECT`); it runs on a read-only connection with a statement timeout (PostgreSQL `statement_timeout`, MySQL `max_execution_time`, MariaDB `max_statement_time`, SQLite an interrupting progress handler) and is always rolled back. Dialects with no session read-only setting (SQL Server, Snowflake, Databricks) need `read_only_role: true`
 - **Structure-only cache** — the shared `.sdc-cache` and the audit log hold column names, types, counts and constraints, never source values
 - **Credential redaction** — audit logger redacts values under keys containing `connection`, `token`, `key`, `password`, `passwd`, `pwd`, `secret`, `auth`, `credential`, `dsn`, `webhook` or `cookie`, and credentials inside string values (a password in a URL, an `Authorization` value, a Telegram bot path, a Slack webhook path). Notification failures report the HTTP status or error class, never the request URL
