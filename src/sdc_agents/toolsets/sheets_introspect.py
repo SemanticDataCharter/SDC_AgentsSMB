@@ -16,7 +16,7 @@ from pathlib import Path
 from google.adk.tools import FunctionTool
 from google.adk.tools.base_toolset import BaseToolset
 
-from sdc_agents.common.audit import AuditLogger
+from sdc_agents.common.audit import AuditLogger, audited
 from sdc_agents.common.cache import CacheManager
 from sdc_agents.common.config import SDCAgentsConfig
 from sdc_agents.common.structure import structure_only
@@ -76,6 +76,7 @@ class SheetsIntrospectToolset(BaseToolset):
     async def get_tools(self) -> list[FunctionTool]:
         return [FunctionTool(self.introspect_sheets)]
 
+    @audited("introspect")
     async def introspect_sheets(self, datasource_name: str, max_rows: int = 100) -> dict:
         """Introspect a Google Sheets spreadsheet to discover column structure.
 

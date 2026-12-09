@@ -28,7 +28,7 @@ import httpx
 from google.adk.tools import FunctionTool
 from google.adk.tools.base_toolset import BaseToolset
 
-from sdc_agents.common.audit import AuditLogger
+from sdc_agents.common.audit import AuditLogger, audited
 from sdc_agents.common.cache import CacheManager
 from sdc_agents.common.config import SDCAgentsConfig
 from sdc_agents.common.credits import fmt_credits, to_credits
@@ -324,6 +324,7 @@ class AssemblyToolset(BaseToolset):
 
         return self._modeler_project
 
+    @audited("assembly")
     async def verify_project_scope(self) -> dict:
         """Verify the Modeler's default project is non-public.
 
@@ -332,7 +333,9 @@ class AssemblyToolset(BaseToolset):
         reused, but new components must not be created in public projects.
 
         Returns:
-            Dict with project_ct_id, project_name, is_public, and status.
+            Dict with project_ct_id, project_name, is_public, and status:
+            ``verified_private`` when the server says the project is not
+            public, ``unverified`` (with a ``warning``) when it does not say.
 
         Raises:
             ValueError: If no API key, no Modeler, no default project,
@@ -355,7 +358,11 @@ class AssemblyToolset(BaseToolset):
 
         project_ct_id = data.get("project_ct_id")
         project_name = data.get("project_name", "")
-        is_public = data.get("project_is_public", False)
+        # Only an explicit boolean counts. A response without the field says
+        # nothing about visibility, so the result says "unverified", never
+        # "verified_private".
+        raw_public = data.get("project_is_public")
+        is_public = raw_public if isinstance(raw_public, bool) else None
 
         if not project_ct_id:
             raise ValueError(
@@ -375,8 +382,14 @@ class AssemblyToolset(BaseToolset):
             "project_ct_id": project_ct_id,
             "project_name": project_name,
             "is_public": is_public,
-            "status": "verified_private",
+            "status": "verified_private" if is_public is False else "unverified",
         }
+        if is_public is None:
+            result["warning"] = (
+                "SDCStudio did not report whether the default project is public "
+                "(no project_is_public in /api/v1/auth/modeler/); its visibility "
+                "was not verified."
+            )
 
         self._audit.log(
             agent="assembly",
@@ -387,6 +400,7 @@ class AssemblyToolset(BaseToolset):
         )
         return result
 
+    @audited("assembly")
     async def discover_components(
         self,
         datasource_name: str,
@@ -655,6 +669,7 @@ class AssemblyToolset(BaseToolset):
             ref["enumeration"] = match["enumeration"]
         return ref
 
+    @audited("assembly")
     async def propose_cluster_hierarchy(
         self,
         datasource_name: str,
@@ -749,6 +764,7 @@ class AssemblyToolset(BaseToolset):
         )
         return result
 
+    @audited("assembly")
     async def select_contextual_components(
         self, context_description: Optional[str] = None
     ) -> dict:
@@ -813,17 +829,36 @@ class AssemblyToolset(BaseToolset):
         )
         return result
 
-    def _has_mint_components(self, assembly_tree: dict) -> list[dict]:
+    def _has_mint_components(
+        self, assembly_tree: dict, contextual: Optional[dict] = None
+    ) -> list[dict]:
         """Check if an assembly tree contains components that need minting.
 
-        Returns list of components without ct_id (need minting).
+        Returns every component ref without a ct_id (one that needs minting),
+        wherever it sits: in ``components``, in a cluster, under another
+        component's own ``components`` or ``clusters``, or in ``contextual``.
         """
-        mint = []
-        for comp in assembly_tree.get("components", []):
-            if not comp.get("ct_id"):
-                mint.append(comp)
-        for cluster in assembly_tree.get("clusters", []):
-            mint.extend(self._has_mint_components(cluster))
+        mint: list[dict] = []
+
+        def walk(node: dict) -> None:
+            for comp in node.get("components", []) or []:
+                if not isinstance(comp, dict):
+                    continue
+                if not comp.get("ct_id"):
+                    mint.append(comp)
+                walk(comp)
+            for cluster in node.get("clusters", []) or []:
+                if isinstance(cluster, dict):
+                    walk(cluster)
+
+        walk(assembly_tree)
+        for ref in (contextual or {}).values():
+            refs = ref if isinstance(ref, list) else [ref]
+            for r in refs:
+                if isinstance(r, dict):
+                    if not r.get("ct_id"):
+                        mint.append(r)
+                    walk(r)
         return mint
 
     def _count_reuse_components(self, assembly_tree: dict) -> int:
@@ -833,6 +868,7 @@ class AssemblyToolset(BaseToolset):
             count += self._count_reuse_components(cluster)
         return count
 
+    @audited("assembly")
     async def assemble_model(
         self,
         title: str,
@@ -887,7 +923,7 @@ class AssemblyToolset(BaseToolset):
             raise ValueError("assembly_tree must have 'components' and/or 'clusters'")
 
         # Check if minting is needed
-        mint_components = self._has_mint_components(assembly_tree)
+        mint_components = self._has_mint_components(assembly_tree, contextual)
         reuse_count = self._count_reuse_components(assembly_tree)
 
         # HITL review gate: if minting needed and review enabled, pause for approval
@@ -1043,6 +1079,7 @@ class AssemblyToolset(BaseToolset):
         )
         return result
 
+    @audited("assembly")
     async def submit_approved_assembly(self, manifest_name: str) -> dict:
         """Submit a previously approved assembly manifest to the Assembly API.
 
@@ -1076,6 +1113,10 @@ class AssemblyToolset(BaseToolset):
                 "not 'approved'. Use 'sdc-agents assembly approve' first."
             )
 
+        # The project could have become public since the manifest was written:
+        # check again, immediately before the request.
+        await self.verify_project_scope()
+
         result = await self._call_assembly_api(
             title=manifest["title"],
             description=manifest["description"],
@@ -1091,6 +1132,7 @@ class AssemblyToolset(BaseToolset):
 
         return result
 
+    @audited("assembly")
     async def poll_assembly_task(
         self,
         task_id: str,

@@ -27,8 +27,8 @@ import httpx
 from google.adk.tools import FunctionTool
 from google.adk.tools.base_toolset import BaseToolset
 
-from sdc_agents.common.audit import AuditLogger
-from sdc_agents.common.cache import CacheManager
+from sdc_agents.common.audit import AuditLogger, audited, safe_error
+from sdc_agents.common.cache import CacheManager, check_inside, check_name
 from sdc_agents.common.config import SDCAgentsConfig
 from sdc_agents.common.lineage import LineageLogger
 
@@ -191,12 +191,28 @@ class DistributionToolset(BaseToolset):
         content: bytes,
         create_directories: bool,
     ) -> dict:
-        """Write artifact content to a filesystem path."""
+        """Write artifact content to a filesystem path.
+
+        ``ct_id``, ``instance_id`` and ``filename`` come from the package's
+        own manifest: each must be a single name, and the file must stay
+        inside the destination's fixed part (the pattern up to its first
+        placeholder), symlinks included.
+        """
+        check_name(ct_id, "manifest ct_id")
+        check_name(instance_id, "manifest instance_id")
+        check_name(filename, "artifact filename")
+        # The fixed part of the pattern; when it ends inside a name
+        # ("archive-{ct_id}/"), its directory.
+        prefix = path_pattern.split("{", 1)[0]
+        if "{" in path_pattern and not prefix.endswith(("/", "\\")):
+            prefix = str(Path(prefix).parent) if prefix else ""
+        root = Path(prefix or ".")
         dest_str = path_pattern.replace("{ct_id}", ct_id).replace("{instance_id}", instance_id)
         dest_dir = Path(dest_str)
+        output_file = check_inside(dest_dir / filename, root, "artifact destination")
         if create_directories:
             dest_dir.mkdir(parents=True, exist_ok=True)
-        output_file = dest_dir / filename
+        output_file = check_inside(output_file, root, "artifact destination")
         output_file.write_bytes(content)
         return {"status": "delivered", "path": str(output_file)}
 
@@ -238,6 +254,7 @@ class DistributionToolset(BaseToolset):
 
     # --- Tools ---
 
+    @audited("distribution")
     async def inspect_package(self, package_path: str) -> dict:
         """Deprecated: inspect a .pkg.zip artifact package without distributing it.
 
@@ -292,6 +309,7 @@ class DistributionToolset(BaseToolset):
         )
         return result
 
+    @audited("distribution")
     async def list_destinations(self) -> list[dict]:
         """List configured destinations with connectivity status.
 
@@ -351,6 +369,7 @@ class DistributionToolset(BaseToolset):
         )
         return results
 
+    @audited("distribution")
     async def distribute_package(self, package_path: str) -> dict:
         """Deprecated: distribute the artifacts of a .pkg.zip to their destinations.
 
@@ -444,7 +463,7 @@ class DistributionToolset(BaseToolset):
                         "artifact": filename,
                         "destination": dest_name,
                         "status": "failed",
-                        "error": str(exc),
+                        "error": safe_error(exc),
                     }
                 )
 
@@ -478,6 +497,7 @@ class DistributionToolset(BaseToolset):
 
         return result
 
+    @audited("distribution")
     async def distribute_batch(self, package_dir: Optional[str] = None) -> dict:
         """Deprecated: distribute every .pkg.zip package in a directory.
 
@@ -523,7 +543,7 @@ class DistributionToolset(BaseToolset):
                     {
                         "package_path": str(pkg),
                         "artifacts_distributed": 0,
-                        "errors": [{"error": str(exc)}],
+                        "errors": [{"error": safe_error(exc)}],
                     }
                 )
                 failed += 1
@@ -563,6 +583,7 @@ class DistributionToolset(BaseToolset):
 
         return result
 
+    @audited("distribution")
     async def bootstrap_triplestore(
         self,
         ct_id: Optional[str] = None,

@@ -8,6 +8,107 @@ This project uses **SDC ecosystem versioning**: the MAJOR version represents the
 
 ---
 
+## [4.2.0] - 2026-12-09
+
+The Generator tags values that do not conform to the model with an ExceptionalValue, and a set
+of fixes to escaping, file and request scope, the audit log, SQL timeouts and the OpenClaw
+bridge. A minor release because some tool results gain fields, some inputs are refused that were
+accepted, and the minimum sdcvalidator moves to 4.7.0.
+
+### Added
+- **Exceptional Values on generation.** When the model's XSD is cached
+  (`.sdc-cache/schemas/dm-<ct_id>.xsd`, from `catalog_download_schema_xsd`), `generate_instance`,
+  `generate_batch` and `generate_preview` validate each instance with `sdcvalidator`. A value
+  that does not conform is kept and tagged with an ExceptionalValue beside it, as
+  `sdcvalidator`'s recover mode does: at most one per component, and one already in the record is
+  kept. Results carry `conformance_status` (`valid`, `tagged`, `untagged_errors`,
+  `structural_errors`, `not_checked`), `exceptional_values` (path, code, name, reason, inserted)
+  and the full `conformance` report; `generate_batch` reports rows per status and every tagged
+  row. The audit log records the status, the count and each tagged value's path and code at every
+  log level (reasons, which can quote the value, at `verbose` only). Without a cached XSD the
+  status is `not_checked` and the result says how to get one; the Generator stays offline.
+- Failed and refused tool calls are written to the audit log, with `status: "error"`, the
+  exception class and a message with credentials redacted. Their inputs are logged by shape
+  (scalars kept, containers counted).
+- The compliance report counts audit lines it cannot parse (`unparseable_audit_lines`).
+
+### Fixed
+- **Generated XML could be malformed.** Source values were placed into the skeleton unescaped,
+  so `<`, `&` or markup in a value broke the instance or added elements, and the file was written
+  anyway. Values are now XML-escaped, substituted in one pass (a value that contains placeholder
+  text is not substituted again, and removing an unfilled optional element no longer acts on value
+  text), and every instance is parsed before it is returned or written. An instance that does not
+  parse, or that carries a DOCTYPE, is refused and nothing is written.
+- **Notification failures returned the request URL.** A failed Telegram or Slack send reported
+  the exception text, which names the full URL with the bot token or webhook secret, in the
+  result and, at `verbose`, in the audit log. Failures now report the HTTP status or the error
+  class, with any configured secret removed.
+- **The compliance report miscounted at the default log level.** At `standard` the logger kept
+  only the keys of a dict output, so `status` and `valid` never reached the report: failures were
+  not counted and valid validations counted as failed. Outcome fields (`status`, `valid`,
+  `failed`, `count`, `error`, ...) are now kept at `standard`, and `validate_batch` counts as
+  passed when no record failed.
+- **Audit redaction looked at key names only.** Values under `dsn`, `auth`, `Authorization`,
+  `credentials`, `passwd`, `webhook_url` and similar keys are redacted, tuples are walked, and
+  credentials inside string values (a password in a URL, an `Authorization` value, a Telegram bot
+  path, a Slack webhook path) are replaced wherever they appear.
+- **`distribute_package` (deprecated) wrote where the manifest said.** The manifest's `ct_id`,
+  `instance_id` and artifact file names must each be a single name, and the file must stay inside
+  the filesystem destination, symlinks included.
+- **`download_package` wrote to any `output_dir`.** `output_dir` is now a directory inside the
+  configured output directory (a relative path is taken from there); anything else is refused.
+- **`catalog_download_skeleton` and `catalog_download_schema_rdf` did not check `ct_id`.** A
+  path-like id is refused before any request, as the other catalog tools already did.
+- **`settle_instance` and recover mode followed a symlink out of the output directory.** The
+  receipt and the recovered file are written only inside it. A settlement whose receipt cannot be
+  written there still returns the receipt, with `receipt_write_error`.
+- **`validate_instance` in recover mode raised and lost its report** when the recovered file
+  could not be validated again (a prefixed `xsi:type` lost its prefix declaration when the file
+  was written). The recovered file keeps the record's own prefixes, and a failure to recover or
+  to re-validate is reported in the result (`recovery_error`, `recovered_validation_error`).
+- **SQLite queries had no statement timeout.** A progress handler now interrupts a query after
+  `query_timeout_seconds`.
+- **MariaDB queries had no effective statement timeout.** MariaDB gets `max_statement_time`,
+  including a MariaDB server reached through a `mysql://` URL.
+- **Unicode-escaped PostgreSQL identifiers (`U&"..."`) could name a refused function.** They are
+  refused.
+- **The compliance HTML report and the audit dashboard inserted logged values unescaped.** Both
+  escape every value.
+- **The audit dashboard answered any Host.** It answers only requests whose Host, and Origin if
+  sent, is local (localhost, 127.0.0.1, ::1).
+- **Type-mismatch annotations stored source values** in `.sdc-cache/annotations/`, which later
+  introspections showed again. They now store counts only; sentinel annotations name only the
+  fixed sentinel tokens. Annotations written by earlier versions are not rewritten: delete
+  `.sdc-cache/annotations/` to clear them. MongoDB field types are the most common type in the
+  sample, no longer whichever a set yielded first.
+- **New components in `contextual`, or nested under another component, skipped the review
+  gate.** Every component ref without a `ct_id` counts, wherever it sits.
+- **`submit_approved_assembly` did not check the project again.** It calls
+  `verify_project_scope` immediately before the request.
+- **`verify_project_scope` reported `verified_private` when SDCStudio did not say.** Without a
+  boolean `project_is_public` in the response the status is `unverified`, with a `warning`.
+- **ToolsetHub loaded any importable class.** Only the registered toolsets load, exactly as
+  registered (module inside `sdc_agents.toolsets`, class, declared scope, `audit_compliant`),
+  and the class must be a toolset. The documentation now says the declared scope is not
+  enforced at run time.
+- **The OpenClaw bridge never sent the MCP `initialize` handshake,** so every MCP-routed tool
+  failed. It now initializes each server before the first call, and error results are shown as
+  errors. `sdc_audit_summary` passes `agent` and `tool` filters.
+- **An unknown tool name over MCP was answered as a success.** It is now an error result
+  (`isError: true`), and logged.
+- Array columns map to all eight list types of the reference model (`XdNonNegativeIntegerList`
+  and `XdPositiveIntegerList` added), and decimal columns also to `XdDouble` and `XdFloat`.
+- `openclaw.plugin.json` states the defaults the CLI uses (`limit` 50, `format` json) and lists
+  the optional parameters `max_rows`, `table_name`, `xml_dir` and `output_dir`.
+
+### Changed
+- Minimum `sdcvalidator` is 4.7.0 (`recover()`).
+- `fastapi` is in the `dev` extra, so the dashboard tests run in CI.
+- The audit file is created with mode 0600. README and SECURITY.md describe it as an
+  append-opened log, not a tamper-evident one.
+
+---
+
 ## [4.1.0] - 2026-12-07
 
 Brings in SDC Agents 4.5.0 to 4.6.1. Validation works again: it now runs locally. A minor

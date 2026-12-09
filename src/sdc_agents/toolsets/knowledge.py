@@ -13,7 +13,7 @@ from pathlib import Path
 from google.adk.tools import FunctionTool
 from google.adk.tools.base_toolset import BaseToolset
 
-from sdc_agents.common.audit import AuditLogger
+from sdc_agents.common.audit import AuditLogger, audited
 from sdc_agents.common.cache import CacheManager
 from sdc_agents.common.config import SDCAgentsConfig
 
@@ -127,6 +127,7 @@ class KnowledgeToolset(BaseToolset):
         # markdown and txt — chunk by text segments
         return self._chunk_text(content)
 
+    @audited("knowledge")
     async def ingest_knowledge_source(self, source_name: str, force_refresh: bool = False) -> dict:
         """Ingest a configured knowledge source into the vector store.
 
@@ -227,6 +228,7 @@ class KnowledgeToolset(BaseToolset):
         )
         return result
 
+    @audited("knowledge")
     async def query_knowledge(self, query_text: str, limit: int = 5) -> dict:
         """Query the knowledge vector store for relevant context.
 
@@ -290,6 +292,7 @@ class KnowledgeToolset(BaseToolset):
         )
         return output
 
+    @audited("knowledge")
     async def list_indexed_sources(self) -> list[dict]:
         """List all indexed knowledge sources from cache metadata.
 

@@ -29,11 +29,12 @@ from google.adk.tools import FunctionTool
 from google.adk.tools.base_toolset import BaseToolset
 
 from sdc_agents.common.artifacts import fetch_artifact_bytes
-from sdc_agents.common.audit import AuditLogger
-from sdc_agents.common.cache import CacheManager
+from sdc_agents.common.audit import AuditLogger, audited, safe_error
+from sdc_agents.common.cache import CacheManager, check_inside
 from sdc_agents.common.config import SDCAgentsConfig
 from sdc_agents.common.exceptions import InsufficientFundsError
 from sdc_agents.common.lineage import LineageLogger
+from sdc_agents.common.xmlns import register_prefixes, source_prefixes
 
 #: A model identifier as an instance carries it: ``dm-`` and a 24-character CUID2.
 _DM_CT_ID = re.compile(r"dm-([a-z0-9]{24})")
@@ -223,6 +224,7 @@ class ValidationToolset(BaseToolset):
 
     # ------------------------------------------------------------------ tools
 
+    @audited("validation")
     async def validate_instance(
         self,
         xml_path: str,
@@ -247,7 +249,9 @@ class ValidationToolset(BaseToolset):
         Returns:
             Dict with valid, mode, schema {ct_id, path}, structural_errors,
             semantic_errors, errors [{tier, path, reason}], recovered, and
-            recovered_path when a recovered file was written.
+            recovered_path and recovered_valid when a recovered file was
+            written. When recovery could not run, recovery_error says why;
+            the report is returned either way.
         """
         start = time.monotonic()
         if mode not in ("strict", "recover"):
@@ -270,11 +274,26 @@ class ValidationToolset(BaseToolset):
         }
 
         if mode == "recover" and not result_obj.is_valid and not result_obj.structural_errors:
+            # The recovered file sits beside the record, inside the output
+            # directory: a symlink at that name is not followed out of it.
             recovered_path = resolved_path.with_suffix(".recovered.xml")
-            validator.validate_with_recovery(resolved_path, output_path=recovered_path)
-            result["recovered"] = True
-            result["recovered_path"] = str(recovered_path)
-            result["recovered_valid"] = bool(validator.validate(recovered_path).is_valid)
+            try:
+                check_inside(recovered_path, self._output_dir, "recovered file")
+                # Written with the record's own prefixes, so a prefixed xsi:type
+                # still resolves in the recovered file.
+                register_prefixes(source_prefixes(xml_text))
+                validator.validate_with_recovery(resolved_path, output_path=recovered_path)
+            except Exception as exc:
+                # The report above is still the answer; say why nothing was recovered.
+                result["recovery_error"] = safe_error(exc)
+            else:
+                result["recovered"] = True
+                result["recovered_path"] = str(recovered_path)
+                try:
+                    result["recovered_valid"] = bool(validator.validate(recovered_path).is_valid)
+                except Exception as exc:
+                    result["recovered_valid"] = False
+                    result["recovered_validation_error"] = safe_error(exc)
 
         self._audit.log(
             agent="validation",
@@ -296,6 +315,7 @@ class ValidationToolset(BaseToolset):
         )
         return result
 
+    @audited("validation")
     async def settle_instance(
         self,
         xml_path: str,
@@ -332,7 +352,10 @@ class ValidationToolset(BaseToolset):
 
         Returns:
             Dict with settled, idempotency_key, receipt_id, receipt_path,
-            receipt, governance, verification and charged (credits).
+            receipt, governance, verification and charged (credits). If the
+            receipt file's name resolves outside the output directory (a
+            symlink), nothing is written there: receipt_path is empty and
+            receipt_write_error says why; the receipt is still returned.
         """
         start = time.monotonic()
         if not self._config.sdcstudio.api_key:
@@ -392,19 +415,29 @@ class ValidationToolset(BaseToolset):
 
         data = resp.json()
         receipt = data.get("receipt", {})
+        # The receipt is written beside the record, inside the output directory
+        # only: a symlink at that name pointing elsewhere is not followed. The
+        # settlement has happened either way, so the receipt is still returned.
         receipt_path = resolved_path.with_suffix(".receipt.json")
-        receipt_path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+        receipt_error = ""
+        try:
+            check_inside(receipt_path, self._output_dir, "receipt file")
+            receipt_path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+        except PermissionError as exc:
+            receipt_error = str(exc)
         charged = data.get("charged", "")
         result = {
             "settled": True,
             "idempotency_key": key,
             "receipt_id": receipt.get("receipt_id", receipt.get("id", "")),
-            "receipt_path": str(receipt_path),
+            "receipt_path": "" if receipt_error else str(receipt_path),
             "receipt": receipt,
             "governance": data.get("governance", {}),
             "verification": data.get("verification", {}),
             "charged_credits": int(float(charged) * _CREDITS_PER_USD) if charged else None,
         }
+        if receipt_error:
+            result["receipt_write_error"] = receipt_error
 
         self._audit.log(
             agent="validation",
@@ -424,7 +457,7 @@ class ValidationToolset(BaseToolset):
             agent="validation",
             tool="settle_instance",
             input_artifacts=[xml_path],
-            output_artifacts=[str(receipt_path)],
+            output_artifacts=[] if receipt_error else [str(receipt_path)],
         )
         return result
 
@@ -470,6 +503,7 @@ class ValidationToolset(BaseToolset):
                 continue
             return resp
 
+    @audited("validation")
     async def validate_batch(
         self,
         xml_dir: str = "",

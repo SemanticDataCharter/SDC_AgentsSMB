@@ -40,11 +40,11 @@ Datasource and service credentials come exclusively from the operator-controlled
 
 ### Input Validation
 
-Agents accept **named references** (datasource names, mapping profile names) as tool inputs, not raw file paths, connection strings, or API tokens. All connection details come from the operator-controlled configuration. This prevents prompt-injection attacks from redirecting an agent to an unintended resource.
+Agents accept **named references** (datasource names, mapping profile names) as tool inputs, not raw file paths, connection strings, or API tokens. All connection details come from the operator-controlled configuration. Where a tool does take a path (a record to validate, a subdirectory for a downloaded package), it must resolve, symlinks included, inside the configured output directory. This keeps a model's input from redirecting an agent to an unintended resource.
 
 ### Audit Trail
 
-Every tool invocation writes a structured JSON record to an append-only audit log: agent name, tool name, sanitized inputs, summarized outputs, timestamp, and duration. Sensitive values (connection strings, API tokens) are never logged, and prior entries cannot be modified or deleted.
+Every tool invocation, including one that fails or is refused, writes a structured JSON record to the audit log: agent name, tool name, sanitized inputs, summarized outputs, timestamp, and duration. Sensitive values (connection strings, API tokens, webhook URLs, credentials inside URLs) are redacted before they are written, and error messages carry no request URL. The log is opened for append only and created with mode 0600; it is not tamper-evident, and anyone who can write as the same OS user can change it. Keep it on storage only the agent's account can write, or ship it to a write-once store, if it serves as evidence.
 
 ---
 

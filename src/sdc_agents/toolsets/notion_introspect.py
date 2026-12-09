@@ -16,7 +16,7 @@ from typing import Optional
 from google.adk.tools import FunctionTool
 from google.adk.tools.base_toolset import BaseToolset
 
-from sdc_agents.common.audit import AuditLogger
+from sdc_agents.common.audit import AuditLogger, audited
 from sdc_agents.common.cache import CacheManager
 from sdc_agents.common.config import SDCAgentsConfig
 from sdc_agents.common.structure import structure_only
@@ -98,6 +98,7 @@ class NotionIntrospectToolset(BaseToolset):
     async def get_tools(self) -> list[FunctionTool]:
         return [FunctionTool(self.introspect_notion)]
 
+    @audited("introspect")
     async def introspect_notion(self, datasource_name: str, max_rows: int = 100) -> dict:
         """Introspect a Notion database to discover property structure and types.
 
