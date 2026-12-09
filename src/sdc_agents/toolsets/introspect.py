@@ -28,7 +28,7 @@ from sdc_agents.common.annotations import (
     auto_annotate_introspection,
     merge_annotations_into_result,
 )
-from sdc_agents.common.audit import AuditLogger
+from sdc_agents.common.audit import AuditLogger, audited
 from sdc_agents.common.cache import CacheManager
 from sdc_agents.common.config import SDCAgentsConfig
 from sdc_agents.common.sql_guard import apply_read_only_session, check_read_only_query
@@ -311,6 +311,7 @@ class IntrospectToolset(BaseToolset):
             )
         return self._config.datasources[name]
 
+    @audited("introspect")
     async def introspect_sql(self, datasource_name: str, query: str) -> list[dict]:
         """Execute a read-only SQL query against a configured datasource.
 
@@ -367,6 +368,7 @@ class IntrospectToolset(BaseToolset):
         )
         return rows
 
+    @audited("introspect")
     async def introspect_csv(self, datasource_name: str, max_rows: int = 100) -> dict:
         """Introspect a CSV datasource to discover column structure and types.
 
@@ -463,6 +465,7 @@ class IntrospectToolset(BaseToolset):
         )
         return self._post_introspect(datasource_name, result)
 
+    @audited("introspect")
     async def introspect_json(
         self,
         datasource_name: str,
@@ -590,6 +593,7 @@ class IntrospectToolset(BaseToolset):
         )
         return self._post_introspect(datasource_name, result)
 
+    @audited("introspect")
     async def introspect_mongodb(
         self,
         datasource_name: str,
@@ -664,12 +668,14 @@ class IntrospectToolset(BaseToolset):
                     if key not in field_info:
                         field_info[key] = {
                             "types": set(),
+                            "type_counts": {},
                             "nullable": False,
                             "sample_values": [],
                         }
                     info = field_info[key]
                     btype = _bson_type_name(value)
                     info["types"].add(btype)
+                    info["type_counts"][btype] = info["type_counts"].get(btype, 0) + 1
                     if value is None:
                         info["nullable"] = True
                     if len(info["sample_values"]) < 5:
@@ -692,8 +698,9 @@ class IntrospectToolset(BaseToolset):
             fields = []
             for name, info in field_info.items():
                 # Pick the most common non-null type
-                types = info["types"] - {"null"}
-                bson_type = next(iter(types)) if types else "null"
+                # (ties broken by name, so the pick never depends on set order)
+                counts = {t: n for t, n in info.get("type_counts", {}).items() if t != "null"}
+                bson_type = sorted(counts, key=lambda t: (-counts[t], t))[0] if counts else "null"
 
                 # Build constraints and metadata from validator
                 description = ""
@@ -772,6 +779,7 @@ class IntrospectToolset(BaseToolset):
         )
         return self._post_introspect(datasource_name, result)
 
+    @audited("introspect")
     async def introspect_sql_schema(
         self,
         datasource_name: str,
@@ -937,6 +945,7 @@ class IntrospectToolset(BaseToolset):
         )
         return self._post_introspect(datasource_name, result)
 
+    @audited("introspect")
     async def detect_schema_drift(self, datasource_name: str) -> dict:
         """Compare current datasource structure against cached introspection.
 

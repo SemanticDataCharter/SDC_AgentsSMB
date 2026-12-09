@@ -1,19 +1,27 @@
 """ToolsetHub loader for SDC Agents SMB.
 
 Discovers, validates, and loads toolset plugins. Each toolset declares
-its security scope in a manifest (sdc-toolset.json or MANIFEST class
-attribute). The loader enforces scope at load time — toolsets that
-violate declarations are rejected.
+its security scope in a manifest: network access and hosts, datasource
+types, file writes, and audit compliance.
 
-Discovery sources (in order):
-1. Built-in toolsets in sdc_agents.toolsets package
-2. Python entry points in the 'sdc_agents.toolsets' group (future)
+What the loader checks: a manifest is loaded only if it is one of the
+built-in registry entries below, unchanged (same module, class and security
+declaration); its module is inside ``sdc_agents.toolsets``; its class is a
+``BaseToolset``; and it declares ``audit_compliant: true``. Anything else is
+refused before its module is imported.
+
+What it does not do: enforce the declaration while the toolset runs. Python
+code in the same process cannot be confined to the hosts or files it
+declares; the declaration documents the toolset's scope and is reviewed with
+its code. Third-party toolsets are not loaded.
 """
 
 from __future__ import annotations
 
 import importlib
 import logging
+
+from google.adk.tools.base_toolset import BaseToolset
 
 from sdc_agents.common.config import SDCAgentsConfig
 
@@ -83,6 +91,7 @@ _BUILTIN_TOOLSETS: dict[str, dict] = {
 
 _REQUIRED_MANIFEST_FIELDS = {"name", "module", "toolset_class", "security"}
 _REQUIRED_SECURITY_FIELDS = {"network_access", "datasource_types", "file_write", "audit_compliant"}
+_TOOLSET_PACKAGE = "sdc_agents.toolsets."
 
 
 class ToolsetLoader:
@@ -145,6 +154,22 @@ class ToolsetLoader:
                     "network_access is True but network_hosts is empty — "
                     "must declare which hosts the toolset contacts"
                 )
+            if security.get("audit_compliant") is not True:
+                errors.append("audit_compliant must be true")
+
+        module = manifest.get("module", "")
+        if not isinstance(module, str) or not module.startswith(_TOOLSET_PACKAGE):
+            errors.append(f"module must be inside {_TOOLSET_PACKAGE.rstrip('.')}")
+
+        # Only a registered toolset, exactly as registered, is loaded: a
+        # manifest cannot re-declare a toolset's scope or point at other code.
+        registered = _BUILTIN_TOOLSETS.get(manifest.get("name", ""))
+        if registered is None:
+            errors.append(f"'{manifest.get('name', '?')}' is not a registered toolset")
+        else:
+            for field in ("module", "toolset_class", "security"):
+                if manifest.get(field) != registered[field]:
+                    errors.append(f"{field} does not match the registered toolset")
 
         return {"valid": len(errors) == 0, "errors": errors}
 
@@ -178,6 +203,8 @@ class ToolsetLoader:
             )
 
         cls = getattr(mod, manifest["toolset_class"])
+        if not (isinstance(cls, type) and issubclass(cls, BaseToolset)):
+            raise ValueError(f"'{manifest['toolset_class']}' is not a toolset class")
         return cls(config=self._config)
 
     def load_available_toolsets(self) -> list:

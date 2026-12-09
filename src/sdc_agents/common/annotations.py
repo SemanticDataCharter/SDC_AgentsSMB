@@ -208,7 +208,10 @@ def auto_annotate_introspection(
         # Value anomaly: sentinel values in typed columns
         if data_type not in ("string", "array", "object"):
             sentinels = {"n/a", "na", "null", "none", "#n/a", "-", "--", ".", ""}
-            found_sentinels = [v for v in str_samples if v.strip().lower() in sentinels]
+            # Only the sentinel tokens from the fixed list above are named.
+            found_sentinels = sorted(
+                {v.strip().lower() for v in str_samples if v.strip().lower() in sentinels}
+            )
             if found_sentinels:
                 ann = store.add(
                     datasource_name,
@@ -261,8 +264,10 @@ def auto_annotate_introspection(
                     datasource_name,
                     col_name,
                     "type_mismatch",
+                    # Counts only: annotations persist in the cache and are shown
+                    # in later sessions, so source values are never stored here.
                     f"Column typed as '{data_type}' but {len(non_numeric)}/{len(str_samples)} "
-                    f"samples are non-numeric: {non_numeric[:3]}",
+                    "samples are non-numeric",
                     source="agent",
                 )
                 new_annotations.append(ann)
