@@ -15,6 +15,11 @@
 
 import { spawn } from "child_process";
 
+// The MCP protocol revision this bridge speaks; the server answers with the
+// revision it will use.
+const MCP_PROTOCOL_VERSION = "2025-06-18";
+const PLUGIN_VERSION = "4.0.0";
+
 // Map OpenClaw tool names to SDC agent + tool names
 const TOOL_MAP = {
   sdc_introspect_csv: { agent: "introspect", tool: "introspect_csv" },
@@ -79,28 +84,52 @@ function ensureMcpServer(agentName) {
     pending.clear();
   });
 
+  function send(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = ++requestId;
+      pending.set(id, { resolve, reject });
+      const request = JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method,
+        params,
+      });
+      proc.stdin.write(request + "\n");
+
+      // Timeout after 120 seconds
+      setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error(`MCP call timed out: ${method}`));
+        }
+      }, 120000);
+    });
+  }
+
+  // MCP requires the initialize handshake before any other request: send
+  // initialize, wait for its answer, then notifications/initialized.
+  const ready = send("initialize", {
+    protocolVersion: MCP_PROTOCOL_VERSION,
+    capabilities: {},
+    clientInfo: { name: "openclaw-sdc", version: PLUGIN_VERSION },
+  }).then((response) => {
+    if (response.error) {
+      throw new Error(`MCP initialize failed: ${response.error.message || "unknown error"}`);
+    }
+    proc.stdin.write(
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"
+    );
+    return response.result;
+  });
+  // A failed handshake is reported on the first call; never left unhandled.
+  ready.catch(() => {});
+
   const handle = {
     proc,
-    call(method, params) {
-      return new Promise((resolve, reject) => {
-        const id = ++requestId;
-        pending.set(id, { resolve, reject });
-        const request = JSON.stringify({
-          jsonrpc: "2.0",
-          id,
-          method,
-          params,
-        });
-        proc.stdin.write(request + "\n");
-
-        // Timeout after 120 seconds
-        setTimeout(() => {
-          if (pending.has(id)) {
-            pending.delete(id);
-            reject(new Error(`MCP call timed out: ${method}`));
-          }
-        }, 120000);
-      });
+    ready,
+    async call(method, params) {
+      await ready;
+      return send(method, params);
     },
   };
 
@@ -140,10 +169,11 @@ export async function executeTool(toolName, args = {}) {
     const result = response.result;
     // Extract text content from MCP response
     if (Array.isArray(result?.content)) {
-      return result.content
+      const text = result.content
         .filter((c) => c.type === "text")
         .map((c) => c.text)
         .join("\n");
+      return result.isError ? `SDC Error: ${text}` : text;
     }
 
     return typeof result === "string" ? result : JSON.stringify(result, null, 2);
@@ -161,6 +191,8 @@ function executeCliTool(tool, args) {
 
     if (tool === "audit_show") {
       cmdArgs = ["audit", "show"];
+      if (args.agent) cmdArgs.push("--agent", String(args.agent));
+      if (args.tool) cmdArgs.push("--tool", String(args.tool));
       if (args.last) cmdArgs.push("--last", args.last);
       if (args.limit) cmdArgs.push("--limit", String(args.limit));
     } else if (tool === "compliance_report") {
