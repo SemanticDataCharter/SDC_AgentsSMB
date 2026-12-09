@@ -10,6 +10,7 @@ import asyncio
 import json
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from importlib import import_module
 from pathlib import Path
@@ -105,6 +106,8 @@ async def _run_mcp_server(agent_name: str, config) -> None:
     from mcp.server.stdio import stdio_server
     from mcp.types import TextContent
 
+    from sdc_agents.common.audit import AuditLogger
+
     toolset = _load_toolset(agent_name, config)
     adk_tools = await toolset.get_tools()
 
@@ -121,7 +124,17 @@ async def _run_mcp_server(agent_name: str, config) -> None:
     @server.call_tool()
     async def call_tool(name: str, arguments: dict):
         if name not in adk_by_name:
-            return [TextContent(type="text", text=f"Unknown tool: {name}")]
+            # Raised, so the client gets isError=true; and logged, like any
+            # other refused call.
+            exc = ValueError(f"Unknown tool: {name}")
+            AuditLogger(config.audit.path, config.audit.log_level).log_failure(
+                agent=agent_name,
+                tool=name,
+                inputs=arguments or {},
+                exc=exc,
+                start_time=time.monotonic(),
+            )
+            raise exc
         func = adk_by_name[name]
         result = await func.run_async(args=arguments, tool_context=None)
         text = json.dumps(result, default=str) if not isinstance(result, str) else result

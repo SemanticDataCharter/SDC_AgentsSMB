@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sdc-agents-smb"
-version = "4.1.0"
+version = "4.2.0"
 description = "Purpose-scoped ADK agents for SDC4 data operations — SMB Edition (local LLM via Ollama)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -39,7 +39,7 @@ dependencies = [
     "motor>=3.6",
     "jsonpath-ng>=1.6",
     "apscheduler>=3.10",
-    "sdcvalidator>=4.5.3",      # local validation (Validation toolset)
+    "sdcvalidator>=4.7.0",      # local validation; recover() for the Generator's Exceptional Values
     # Security floors for packages pulled in by the dependencies above
     # (pip-audit, 2026-11-15). Each is the lowest release fixing every listed advisory.
     "pymongo>=4.18.3",          # via motor
@@ -68,6 +68,7 @@ dev = [
     "ruff>=0.5",
     "aiosqlite>=0.20",
     "mongomock>=4",
+    "fastapi>=0.115",           # the audit dashboard tests
 ]
 knowledge = [
     "chromadb>=0.5",

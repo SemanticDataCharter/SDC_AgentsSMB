@@ -8,8 +8,9 @@ Two layers, both required:
    in the statement (CTE writes, ``SELECT INTO``, ``FOR UPDATE``), and a short
    list of side-effect functions. It is an allowlist, not a prefix denylist.
 2. ``apply_read_only_session`` makes the database connection itself
-   read-only before the query runs (SQLite ``query_only``, PostgreSQL and
-   MySQL read-only transactions) and sets a statement timeout. The caller
+   read-only before the query runs (SQLite ``query_only``, PostgreSQL,
+   MySQL and MariaDB read-only transactions) and sets a statement timeout
+   (SQLite: a progress handler that interrupts the query). The caller
    always rolls back. Dialects with no known read-only setting are refused.
 
 Neither layer replaces a least-privilege database role. Point SQL datasources
@@ -211,6 +212,14 @@ def _scan(sql: str, dialect: str) -> _Scan:
             i += 1
             continue
 
+        # U&"..." is a PostgreSQL identifier with unicode escapes: the name it
+        # spells is not the text between the quotes, so the function check
+        # could not see it. Refused rather than decoded.
+        if c == "&" and pending_word in ("U", "u") and sql.startswith('"', i + 1):
+            raise PermissionError(
+                f'{_REJECT_PREFIX} Unicode-escaped identifiers (U&"...") are not allowed.'
+            )
+
         # Any other character ends a word.
         flush_word()
         if c == "(" and last_name is not None:
@@ -295,17 +304,26 @@ def read_only_session_statements(
     an unrecognised database fails closed instead of running unguarded,
     unless the operator has declared ``read_only_role`` for the datasource.
     """
-    ms = max(1, int(timeout_seconds)) * 1000
+    seconds = max(1, int(timeout_seconds))
+    ms = seconds * 1000
     if dialect == "sqlite":
         # query_only refuses every write to the database files. It can't be
         # turned off from the query: PRAGMA is a forbidden keyword above.
+        # SQLite has no statement timeout setting: apply_read_only_session
+        # installs a progress handler that interrupts the query instead.
         return ["PRAGMA query_only = ON"]
     if dialect == "postgresql":
         # First statements of the transaction SQLAlchemy opens implicitly.
         return ["SET TRANSACTION READ ONLY", f"SET LOCAL statement_timeout = {ms}"]
-    if dialect in ("mysql", "mariadb"):
+    if dialect == "mariadb":
+        # MariaDB ignores MySQL's max_execution_time; its own setting is
+        # max_statement_time, in seconds.
+        return [
+            "SET SESSION TRANSACTION READ ONLY",
+            f"SET SESSION max_statement_time = {seconds}",
+        ]
+    if dialect == "mysql":
         # Session settings apply to the transaction the query itself starts.
-        # max_execution_time is MySQL; MariaDB ignores it with a warning.
         return [
             "SET SESSION TRANSACTION READ ONLY",
             f"SET SESSION max_execution_time = {ms}",
@@ -327,6 +345,36 @@ async def apply_read_only_session(
     """Run ``read_only_session_statements`` on an open SQLAlchemy AsyncConnection."""
     import sqlalchemy
 
-    stmts = read_only_session_statements(conn.dialect.name, timeout_seconds, read_only_role)
+    dialect = conn.dialect.name
+    # A MariaDB server reached through a mysql:// URL reports the "mysql"
+    # dialect; SQLAlchemy tells them apart once connected.
+    if dialect == "mysql" and getattr(conn.dialect, "is_mariadb", False):
+        dialect = "mariadb"
+    stmts = read_only_session_statements(dialect, timeout_seconds, read_only_role)
     for stmt in stmts:
         await conn.execute(sqlalchemy.text(stmt))
+    if dialect == "sqlite":
+        await _sqlite_deadline(conn, timeout_seconds)
+
+
+async def _sqlite_deadline(conn, timeout_seconds: int) -> None:
+    """Interrupt any statement on this SQLite connection once ``timeout_seconds`` pass.
+
+    The progress handler runs every few thousand virtual-machine steps; a
+    non-zero return aborts the statement with "interrupted".
+    """
+    import time
+
+    deadline = time.monotonic() + max(1, int(timeout_seconds))
+
+    def handler() -> int:
+        return 1 if time.monotonic() > deadline else 0
+
+    raw = await conn.get_raw_connection()
+    driver = raw.driver_connection
+    setter = getattr(driver, "set_progress_handler", None)
+    if setter is None:  # pragma: no cover - every sqlite driver we support has it
+        raise PermissionError("Cannot apply a statement timeout to this SQLite connection.")
+    outcome = setter(handler, 1000)
+    if hasattr(outcome, "__await__"):  # aiosqlite
+        await outcome

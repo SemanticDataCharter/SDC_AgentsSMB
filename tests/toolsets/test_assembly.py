@@ -881,7 +881,7 @@ async def test_catalog_search_type_override(assembly_config, tmp_path):
     result = await toolset.discover_components("nhanes_type", search_catalog=True)
 
     assert len(result["matches"]) == 1
-    # XdOrdinal is NOT in TYPE_COMPATIBILITY["decimal"] = {XdQuantity, XdDecimalList}
+    # XdOrdinal is NOT in TYPE_COMPATIBILITY["decimal"]
     # but catalog-first search ignores type compatibility
     assert result["matches"][0]["type"] == "XdOrdinal"
 

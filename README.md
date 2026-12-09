@@ -65,8 +65,9 @@ Introspect dynamically loads ToolsetHub plugins — install `[notion]`, `[sheets
 - **Schema drift detection** — compare current structure against cached previous introspection, alerts on changes
 - **Data annotations** — agents auto-detect anomalies (null violations, mixed date formats, sentinel values); users add manual notes; annotations persist across sessions and auto-merge into future introspections
 - **Cross-datasource lineage** — track data flow from source through mapping, generation and validation
+- **Exceptional Values on generation** — when the model's XSD is cached, each generated value that does not conform to the model is kept and tagged with an ExceptionalValue (see [Generated values and Exceptional Values](#generated-values-and-exceptional-values))
 - **Compliance reports** — generate JSON/Markdown/HTML evidence from audit + lineage logs (`sdc-agents compliance report`)
-- **Append-only audit** — every tool call logged with credential redaction to `.sdc-cache/audit.jsonl`
+- **Audit log** — every tool call, including calls that fail or are refused, logged with credential redaction to `.sdc-cache/audit.jsonl`
 
 ### Integrations
 - **MCP server mode** — serve any agent as an MCP server for Claude Desktop, Cursor, etc.
@@ -168,17 +169,46 @@ model:
 
 Any Ollama model with tool-calling support should work. Use the `ollama_chat/` prefix for chat models.
 
+## Generated values and Exceptional Values
+
+The Generator inserts each source value as text (XML-escaped) and parses every
+instance before it is returned or written; an instance that does not parse, or
+that carries a DOCTYPE, is refused and nothing is written.
+
+When the model's XSD is in the cache (`.sdc-cache/schemas/dm-<ct_id>.xsd`, where
+`catalog_download_schema_xsd` puts it), each generated instance is validated
+with `sdcvalidator`. A value that does not conform to the model is **kept** and
+tagged with an ExceptionalValue (ISO 21090 null flavor, for example `INV`
+Invalid) beside it, as `sdcvalidator`'s recover mode does: at most one per
+component, and a component that already carries one is left as it is.
+
+Nothing is silent. `generate_instance` and `generate_preview` return:
+
+- `conformance_status`: `valid`, `tagged` (every error is covered by an
+  ExceptionalValue), `untagged_errors`, `structural_errors` (the shape is wrong,
+  so there is no value to tag; reported with the errors), or `not_checked` (no
+  cached XSD; the result says how to get one);
+- `exceptional_values`: one entry per tagged value, with `path`, `code`, `name`,
+  `reason` and `inserted`;
+- `conformance`: the full report, including any errors left uncovered.
+
+`generate_batch` reports the rows per status, every tagged row and the total.
+The audit log records the status, the count and each tagged value's path and
+code at every log level; the reason, which can quote the source value, only at
+`verbose`. The Generator stays offline: it never fetches the schema itself.
+
 ## Security Model
 
 - **Purpose scoping** — each agent has a narrow tool set, no mega-agent
 - **Security isolation** — no agent has both datasource access AND network access
-- **Private project enforcement** — created components go to non-public SDCStudio projects only
-- **Read-only datasources** — a SQL query must parse as a single `SELECT` (or `WITH ... SELECT`); it runs on a read-only connection with a statement timeout and is always rolled back. Dialects with no session read-only setting (SQL Server, Snowflake, Databricks) need `read_only_role: true`
+- **Project scope check** — before assembling and again before submitting an approved manifest, `verify_project_scope` refuses a default project SDCStudio reports as public. When SDCStudio does not report the project's visibility, the status is `unverified` with a warning, and assembly proceeds
+- **Read-only datasources** — a SQL query must parse as a single `SELECT` (or `WITH ... SELECT`); it runs on a read-only connection with a statement timeout (PostgreSQL `statement_timeout`, MySQL `max_execution_time`, MariaDB `max_statement_time`, SQLite an interrupting progress handler) and is always rolled back. Dialects with no session read-only setting (SQL Server, Snowflake, Databricks) need `read_only_role: true`
 - **Structure-only cache** — the shared `.sdc-cache` and the audit log hold column names, types, counts and constraints, never source values
-- **Credential redaction** — audit logger redacts `connection`, `token`, `key`, `password`, `secret`
-- **Path confinement** — validation/distribution restricted to configured output directory
-- **Append-only audit** — every tool call logged to `.sdc-cache/audit.jsonl`
-- **ToolsetHub scope enforcement** — plugins declare network hosts, datasource types, and file access; violations rejected at load time
+- **Credential redaction** — audit logger redacts values under keys containing `connection`, `token`, `key`, `password`, `passwd`, `pwd`, `secret`, `auth`, `credential`, `dsn`, `webhook` or `cookie`, and credentials inside string values (a password in a URL, an `Authorization` value, a Telegram bot path, a Slack webhook path). Notification failures report the HTTP status or error class, never the request URL
+- **Path confinement** — validation, distribution, generation and `download_package` read and write only inside the configured output directory (symlinks included); names from a package manifest must stay inside the filesystem destination
+- **Audit log** — every tool call, including failed and refused calls, logged to `.sdc-cache/audit.jsonl` (opened for append, mode 0600). It is not tamper-evident: anyone who can write as the same OS user can rewrite it. The compliance report counts lines it cannot parse
+- **Audit dashboard** — binds to 127.0.0.1 and answers only requests whose Host (and Origin, if sent) is local
+- **ToolsetHub registry** — only the registered toolsets load, exactly as registered (module, class and declared scope); anything else is refused before import. The declared network hosts, datasource types and file access document each toolset's scope; they are not enforced while it runs
 
 ## Development
 
@@ -210,8 +240,8 @@ nothing else, which looks like a finished release.
 ```bash
 # after the PR is merged and main carries the new version
 git checkout main && git pull
-git tag -s v4.1.0 -m "4.1.0"   # signed; must match `version` in pyproject.toml
-git push origin v4.1.0
+git tag -s v4.2.0 -m "4.2.0"   # signed; must match `version` in pyproject.toml
+git push origin v4.2.0
 ```
 
 The tag builds and publishes to PyPI. `__version__` derives from the installed

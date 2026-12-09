@@ -9,10 +9,23 @@ Output formats: JSON, Markdown, HTML.
 
 from __future__ import annotations
 
+import html
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
+
+
+def _validation_passed(record: dict) -> bool:
+    """Whether a validate_instance or validate_batch record reports success."""
+    outputs = record.get("outputs", {})
+    if not isinstance(outputs, dict) or outputs.get("status") == "error":
+        return False
+    if "valid" in outputs:
+        return outputs.get("valid") is True
+    if record.get("tool") == "validate_batch" and isinstance(outputs.get("failed"), int):
+        return outputs["failed"] == 0
+    return False
 
 
 class ComplianceReporter:
@@ -25,6 +38,7 @@ class ComplianceReporter:
     ):
         self._audit_path = Path(audit_path)
         self._lineage_path = Path(lineage_path)
+        self._unparseable_audit_lines = 0
 
     def generate(
         self,
@@ -66,6 +80,7 @@ class ComplianceReporter:
             return []
 
         records = []
+        self._unparseable_audit_lines = 0
         for line in self._audit_path.read_text().splitlines():
             line = line.strip()
             if not line:
@@ -73,6 +88,12 @@ class ComplianceReporter:
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:
+                # Counted and reported: a line that does not parse is never
+                # dropped silently.
+                self._unparseable_audit_lines += 1
+                continue
+            if not isinstance(record, dict):
+                self._unparseable_audit_lines += 1
                 continue
 
             if cutoff:
@@ -220,11 +241,7 @@ class ComplianceReporter:
             and r.get("tool") in ("validate_instance", "validate_batch")
         ]
         validation_total = len(validation_records)
-        validation_passed = sum(
-            1
-            for r in validation_records
-            if isinstance(r.get("outputs", {}), dict) and r["outputs"].get("valid", False)
-        )
+        validation_passed = sum(1 for r in validation_records if _validation_passed(r))
 
         period_start = cutoff.isoformat() if cutoff else "(all time)"
         period_end = datetime.now(timezone.utc).isoformat()
@@ -237,6 +254,7 @@ class ComplianceReporter:
                 "total_audit_records": len(audit_records),
                 "total_lineage_records": len(lineage_records),
                 "total_errors": error_count,
+                "unparseable_audit_lines": self._unparseable_audit_lines,
                 "avg_duration_ms": (
                     round(total_duration / len(audit_records), 2) if audit_records else 0
                 ),
@@ -269,6 +287,7 @@ class ComplianceReporter:
             f"- Audit records: {report['summary']['total_audit_records']}",
             f"- Lineage records: {report['summary']['total_lineage_records']}",
             f"- Total errors: {report['summary']['total_errors']}",
+            "- Unparseable audit lines: " f"{report['summary'].get('unparseable_audit_lines', 0)}",
             f"- Avg duration: {report['summary']['avg_duration_ms']}ms",
             "",
             "## Data Access",
@@ -355,7 +374,7 @@ class ComplianceReporter:
         in_table = False
         for line in md.split("\n"):
             if line.startswith("|") and "---|" not in line:
-                cells = [c.strip() for c in line.split("|")[1:-1]]
+                cells = [html.escape(c.strip()) for c in line.split("|")[1:-1]]
                 if not in_table:
                     html_body += (
                         "<table style='border-collapse:collapse;width:100%;margin:16px 0'>\n"
@@ -385,6 +404,8 @@ class ComplianceReporter:
                 if in_table:
                     html_body += "</table>\n"
                     in_table = False
+                # Audit values are data: escape before they reach the page.
+                line = html.escape(line)
                 if line.startswith("# "):
                     html_body += f"<h1>{line[2:]}</h1>\n"
                 elif line.startswith("## "):

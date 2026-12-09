@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 from google.adk.tools import FunctionTool
 from google.adk.tools.base_toolset import BaseToolset
 
-from sdc_agents.common.audit import AuditLogger
+from sdc_agents.common.audit import AuditLogger, audited
 from sdc_agents.common.cache import CacheManager, check_name
 from sdc_agents.common.config import SDCAgentsConfig
 
@@ -22,7 +22,7 @@ TYPE_COMPATIBILITY: dict[str, set[str]] = {
     "string": {"XdString", "XdToken"},
     "token": {"XdToken"},
     "integer": {"XdCount", "XdQuantity", "XdIntegerList"},
-    "decimal": {"XdQuantity", "XdDecimalList"},
+    "decimal": {"XdQuantity", "XdDouble", "XdFloat", "XdDecimalList"},
     "boolean": {"XdBoolean", "XdBooleanList"},
     "date": {"XdTemporal"},
     "datetime": {"XdTemporal"},
@@ -31,11 +31,14 @@ TYPE_COMPATIBILITY: dict[str, set[str]] = {
     "URL": {"XdString"},
     "UUID": {"XdString"},
     # An array column (SQL ARRAY, BigQuery REPEATED, a JSON list) is a list
-    # type; SDCStudio has API routes for the eight of them since 4.15.17.
+    # type; SDCStudio has API routes for the eight of them since 4.15.17
+    # (the eight list types of the SDC4 reference model).
     "array": {
         "XdStringList",
         "XdTokenList",
         "XdIntegerList",
+        "XdNonNegativeIntegerList",
+        "XdPositiveIntegerList",
         "XdDecimalList",
         "XdDoubleList",
         "XdBooleanList",
@@ -77,6 +80,7 @@ class MappingToolset(BaseToolset):
             return [t for t in tools if self._is_tool_selected(t, readonly_context)]
         return tools
 
+    @audited("mapping")
     async def mapping_suggest(
         self,
         column_name: str,
@@ -140,6 +144,7 @@ class MappingToolset(BaseToolset):
         )
         return suggestions
 
+    @audited("mapping")
     async def mapping_confirm(
         self,
         mapping_name: str,
@@ -198,6 +203,7 @@ class MappingToolset(BaseToolset):
         )
         return result
 
+    @audited("mapping")
     async def mapping_list(self) -> list[dict]:
         """List all saved mapping configurations from cache.
 

@@ -30,8 +30,8 @@ from google.adk.tools import FunctionTool
 from google.adk.tools.base_toolset import BaseToolset
 
 from sdc_agents.common.artifacts import fetch_artifact_bytes
-from sdc_agents.common.audit import AuditLogger
-from sdc_agents.common.cache import CacheManager, check_name
+from sdc_agents.common.audit import AuditLogger, audited
+from sdc_agents.common.cache import CacheManager, check_inside, check_name
 from sdc_agents.common.config import SDCAgentsConfig
 
 
@@ -75,6 +75,7 @@ class CatalogToolset(BaseToolset):
     async def close(self) -> None:
         await self._http.aclose()
 
+    @audited("catalog")
     async def catalog_list_schemas(self, query: str = "") -> list[dict]:
         """List available SDC4 schemas from the catalog.
 
@@ -98,6 +99,7 @@ class CatalogToolset(BaseToolset):
         )
         return result
 
+    @audited("catalog")
     async def catalog_get_schema(self, ct_id: str) -> dict:
         """Get full schema details including components tree and artifact URLs.
 
@@ -127,6 +129,7 @@ class CatalogToolset(BaseToolset):
         )
         return result
 
+    @audited("catalog")
     async def catalog_download_schema_rdf(self, ct_id: str) -> str:
         """Download the RDF representation of a schema.
 
@@ -137,6 +140,7 @@ class CatalogToolset(BaseToolset):
             RDF/XML content as a string.
         """
         start = time.monotonic()
+        check_name(ct_id, "ct_id")
         result = (
             await fetch_artifact_bytes(self._http, f"/api/v1/catalog/dm/{ct_id}/ttl/")
         ).decode("utf-8")
@@ -149,6 +153,7 @@ class CatalogToolset(BaseToolset):
         )
         return result
 
+    @audited("catalog")
     async def catalog_download_schema_xsd(self, ct_id: str) -> str:
         """Download a published model's XSD 1.1 schema, the contract its records validate against.
 
@@ -178,6 +183,7 @@ class CatalogToolset(BaseToolset):
         )
         return str(path)
 
+    @audited("catalog")
     async def catalog_download_skeleton(self, ct_id: str) -> str:
         """Download an XML skeleton instance for a schema.
 
@@ -188,6 +194,7 @@ class CatalogToolset(BaseToolset):
             XML skeleton content as a string.
         """
         start = time.monotonic()
+        check_name(ct_id, "ct_id")
         resp = await self._http.get(f"/api/v1/catalog/dm/{ct_id}/skeleton/")
         resp.raise_for_status()
         result = resp.text
@@ -200,6 +207,7 @@ class CatalogToolset(BaseToolset):
         )
         return result
 
+    @audited("catalog")
     async def catalog_download_ontologies(self) -> str:
         """Download SDC4 ontology definitions.
 
@@ -221,6 +229,7 @@ class CatalogToolset(BaseToolset):
         )
         return result
 
+    @audited("catalog")
     async def catalog_check_wallet(self) -> dict:
         """Check wallet balance and auto-reload settings.
 
@@ -271,6 +280,7 @@ class CatalogToolset(BaseToolset):
         )
         return result
 
+    @audited("catalog")
     async def download_package(
         self,
         dm_ct_id: str,
@@ -283,8 +293,9 @@ class CatalogToolset(BaseToolset):
 
         Args:
             dm_ct_id: The ct_id of the published data model.
-            output_dir: Directory to save the package. Defaults to
-                the configured output directory.
+            output_dir: Directory to save the package, inside the configured
+                output directory (a relative path is taken from there).
+                Defaults to the output directory itself.
 
         Returns:
             Dict with dm_ct_id, package_path, and size_bytes.
@@ -292,8 +303,12 @@ class CatalogToolset(BaseToolset):
         start = time.monotonic()
         check_name(dm_ct_id, "dm_ct_id")
 
-        dest_dir = Path(output_dir) if output_dir else Path(self._config.output.directory)
+        output_root = Path(self._config.output.directory)
+        dest_dir = output_root / output_dir if output_dir else output_root
+        # Only ever inside the output directory, symlinks included.
+        check_inside(dest_dir, output_root, "output_dir")
         dest_dir.mkdir(parents=True, exist_ok=True)
+        check_inside(dest_dir, output_root, "output_dir")
 
         # Production answers a storage pointer; fetch_artifact_bytes follows it
         # without sending the API key to the storage host.
