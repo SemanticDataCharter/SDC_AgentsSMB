@@ -101,6 +101,8 @@ cp sdc-agents.example.yaml sdc-agents.yaml
 # Edit sdc-agents.yaml with your SDCStudio URL, API key, and datasources
 ```
 
+Make the SDCStudio API key in Settings, API Keys, and choose **My own tools and scripts** under **What is this key for?**.
+
 ### 4. Run
 
 ```bash
