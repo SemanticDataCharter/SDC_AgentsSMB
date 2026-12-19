@@ -8,6 +8,19 @@ This project uses **SDC ecosystem versioning**: the MAJOR version represents the
 
 ---
 
+## [4.2.1] - 2026-12-19
+
+The last release. SDC Agents SMB is retired and its repository archived; use
+[SDC Agents](https://github.com/SemanticDataCharter/SDC_Agents) 4.10.0 or later, which runs the
+same toolsets with a local model (`sdc-agents run` with Ollama or another OpenAI-compatible
+endpoint) or under any MCP client.
+
+### Changed
+- The README and the package description say the project is retired and point to SDC Agents.
+  The package classifier is now `Development Status :: 7 - Inactive`.
+- The README's setup says which kind of SDCStudio API key to make.
+- GitHub Actions in CI, Docker and release workflows are updated to current versions.
+
 ## [4.2.0] - 2026-12-09
 
 The Generator tags values that do not conform to the model with an ExceptionalValue, and a set
