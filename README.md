@@ -1,5 +1,12 @@
 # SDC Agents SMB
 
+> **Retired.** SDC Agents SMB 4.2.1 is the last release, and this repository is archived. Use
+> [SDC Agents](https://github.com/SemanticDataCharter/SDC_Agents) (`pip install sdc-agents`) instead:
+> from 4.10.0 it serves each toolset as an MCP server for any MCP client, and its built-in runner
+> (`sdc-agents run`) drives the toolsets with a local model through Ollama or any other
+> OpenAI-compatible endpoint, with no Google API key. This package receives no further
+> updates or fixes.
+
 Purpose-scoped ADK agents for SDC4 data operations — **SMB Edition**.
 
 Designed for personal and small/medium business usage. Uses a local LLM via [Ollama](https://ollama.com) instead of a Google API key, while connecting to the commercial [SDCStudio](https://sdcstudio.axius-sdc.com) SaaS backend for catalog and assembly APIs.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sdc-agents-smb"
-version = "4.2.0"
+version = "4.2.1"
 description = "Purpose-scoped ADK agents for SDC4 data operations — SMB Edition (local LLM via Ollama)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -17,7 +17,7 @@ maintainers = [
 ]
 keywords = ["sdc4", "semantic-data", "adk", "agents", "xml", "rdf", "sparql", "data-modeling", "ollama", "smb"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 7 - Inactive",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
